@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "as-stats-collector"
+version = "0.1.0"
+description = "Collector inicial do novo AS-Stats"
+requires-python = ">=3.12"
+dependencies = [
+  "sqlalchemy>=2.0.36",
+  "psycopg[binary]>=3.2.3",
+  "pydantic>=2.9.2",
+  "pydantic-settings>=2.6.1",
+  "netflow>=0.12.2",
+  "clickhouse-connect>=0.7.0",
+]
+
+[tool.setuptools]
+py-modules = []

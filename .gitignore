@@ -1,0 +1,36 @@
+# Secrets and local config
+.env
+.secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+*.egg
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Editor / OS
+.DS_Store
+*.swp
+*.swo
+
+# Collector state (runtime data, not config)
+collector_state.json
+
+# Claude Code internal
+.claude/
+.agents/
+.playwright-mcp/
+skills-lock.json
+
+# Planning/scratch
+plan.md
+grafico.png
+layout*.png
+layout*.jpg
+layoutsitema.png
