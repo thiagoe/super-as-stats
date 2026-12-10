@@ -6,7 +6,7 @@ from app.models.setting import SystemSetting, SystemSettingHistory
 DEFAULT_SETTINGS = {
     "history_retention_days": ("integer", {"value": 90}),
     "peer_history_retention_days": ("integer", {"value": 30}),
-    "peer_collection_enabled": ("boolean", {"value": False}),
+    "peer_collection_enabled": ("boolean", {"value": True}),
     "collector_config_generation": ("integer", {"value": 1}),
     "ui_default_timezone": ("string", {"value": "UTC"}),
 }

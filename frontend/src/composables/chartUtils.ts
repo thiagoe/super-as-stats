@@ -102,9 +102,14 @@ export function buildStackedSVG(
   let timestamps: number[]
   if (fromTs && toTs) {
     const stepMs = bSecs * 1000
-    const startAligned = Math.ceil(fromTs.getTime() / stepMs) * stepMs
+    const fromAligned = Math.ceil(fromTs.getTime() / stepMs) * stepMs
+    // Start grid from first actual data point (minus one bucket for context),
+    // not from fromTs — avoids compressing real data into a tiny sliver when the
+    // requested range is much wider than the available history.
+    const firstDataTs = tsFromData.size > 0 ? Math.min(...tsFromData) : fromAligned
+    const gridStart = Math.max(fromAligned, firstDataTs - stepMs)
     const fullTs: number[] = []
-    for (let t = startAligned; t <= toTs.getTime(); t += stepMs) fullTs.push(t)
+    for (let t = gridStart; t <= toTs.getTime(); t += stepMs) fullTs.push(t)
     timestamps = fullTs.length >= 2 ? fullTs : Array.from(tsFromData).sort()
   } else {
     timestamps = Array.from(tsFromData).sort()

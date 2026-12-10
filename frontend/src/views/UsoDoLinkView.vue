@@ -21,14 +21,19 @@ const data = ref<LinkUsageLinkItem[]>([])
 const loading = ref(false)
 const error = ref('')
 const bucketSecs = ref(300)
+const rangeFrom = ref<Date>(new Date(Date.now() - 86_400_000))
+const rangeTo = ref<Date>(new Date())
 
 // ── data ──────────────────────────────────────────────────────────────────────
 async function loadUsage() {
   loading.value = true
   error.value = ''
   try {
+    const rp = rangeParams(range.value)
+    rangeFrom.value = new Date(rp.from)
+    rangeTo.value = new Date(rp.to)
     const { data: d } = await http.get<LinkUsageResponse>('/traffic/link-usage', {
-      params: { ...rangeParams(range.value), limit: 10 },
+      params: { ...rp, limit: 10 },
     })
     data.value = d.links
     bucketSecs.value = d.bucket_seconds ?? 300
@@ -49,7 +54,7 @@ interface ASSeries {
   points: LinkUsageSeriesPoint[]
 }
 
-function buildAsSvg(asSeries: ASSeries[], mode: 'ipv4' | 'ipv6', title: string, bSecs: number): string {
+function buildAsSvg(asSeries: ASSeries[], mode: 'ipv4' | 'ipv6', title: string, bSecs: number, fromTs?: Date, toTs?: Date): string {
   const W = 760, H = 340
   const PAD_T = 30, PAD_B = 32, PAD_L = 68, PAD_R = 10, MID = H / 2
   const USABLE = MID - PAD_T
@@ -59,11 +64,22 @@ function buildAsSvg(asSeries: ASSeries[], mode: 'ipv4' | 'ipv6', title: string, 
     return `<svg viewBox="0 0 ${W} ${H}" class="link-chart"><text x="${W/2}" y="${H/2}" text-anchor="middle" fill="#5f6c72" font-size="12">Sem dados</text></svg>`
   }
 
-  const tsSet = new Set<number>()
+  const tsFromData = new Set<number>()
   for (const as of asSeries) {
-    for (const pt of as.points) tsSet.add(new Date(pt.bucket_start).getTime())
+    for (const pt of as.points) tsFromData.add(new Date(pt.bucket_start).getTime())
   }
-  const timestamps = Array.from(tsSet).sort()
+  let timestamps: number[]
+  if (fromTs && toTs) {
+    const stepMs = bSecs * 1000
+    const fromAligned = Math.ceil(fromTs.getTime() / stepMs) * stepMs
+    const firstDataTs = tsFromData.size > 0 ? Math.min(...tsFromData) : fromAligned
+    const gridStart = Math.max(fromAligned, firstDataTs - stepMs)
+    const fullTs: number[] = []
+    for (let t = gridStart; t <= toTs.getTime(); t += stepMs) fullTs.push(t)
+    timestamps = fullTs.length >= 2 ? fullTs : Array.from(tsFromData).sort()
+  } else {
+    timestamps = Array.from(tsFromData).sort()
+  }
   if (!timestamps.length) return `<svg viewBox="0 0 ${W} ${H}" class="link-chart"></svg>`
 
   const n = timestamps.length
@@ -232,7 +248,7 @@ function modeTotal(item: LinkUsageASItem, mode: 'ipv4' | 'ipv6'): number {
             <div class="link-panel__graph-col">
               <div
                 class="chart-wrap"
-                v-html="buildAsSvg(buildAsSeries(linkItem, 'ipv4'), 'ipv4', `${linkItem.description || linkItem.tag} — IPv4`, bucketSecs)"
+                v-html="buildAsSvg(buildAsSeries(linkItem, 'ipv4'), 'ipv4', `${linkItem.description || linkItem.tag} — IPv4`, bucketSecs, rangeFrom, rangeTo)"
               />
               <div class="as-legend">
                 <div
@@ -250,7 +266,7 @@ function modeTotal(item: LinkUsageASItem, mode: 'ipv4' | 'ipv6'): number {
             <div class="link-panel__graph-col">
               <div
                 class="chart-wrap"
-                v-html="buildAsSvg(buildAsSeries(linkItem, 'ipv6'), 'ipv6', `${linkItem.description || linkItem.tag} — IPv6`, bucketSecs)"
+                v-html="buildAsSvg(buildAsSeries(linkItem, 'ipv6'), 'ipv6', `${linkItem.description || linkItem.tag} — IPv6`, bucketSecs, rangeFrom, rangeTo)"
               />
               <div class="as-legend">
                 <div
