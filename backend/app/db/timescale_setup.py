@@ -33,6 +33,9 @@ BEGIN
     END IF;
 END
 $$;
+
+-- per-link fixed peer ASN (transit links)
+ALTER TABLE monitored_link ADD COLUMN IF NOT EXISTS peer_asn bigint;
 """
 
 

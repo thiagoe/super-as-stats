@@ -45,22 +45,23 @@ def parse_range(
     return from_value.astimezone(UTC), to_value.astimezone(UTC)
 
 
-def _bucket_expr(from_dt: datetime, to_dt: datetime) -> tuple[str, int]:
-    """Return (clickhouse_time_expression, bucket_seconds).
+def _bucket_expr(from_dt: datetime, to_dt: datetime) -> tuple[str, int, str]:
+    """Return (clickhouse_time_expression, bucket_seconds, source_table).
 
-    Always queries traffic_5m FINAL — ClickHouse aggregates on-the-fly.
+    Short ranges read traffic_5m; longer ranges read the hourly/daily rollups
+    (jobs/traffic_rollup.py), which hold the same columns and keep longer history.
     Time expressions mirror the legacy rrdtool RRA granularities.
     """
     hours = (to_dt - from_dt).total_seconds() / 3600
     if hours <= 24:
-        return "toStartOfFiveMinutes(bucket_start)", 300
+        return "toStartOfFiveMinutes(bucket_start)", 300, "traffic_5m"
     if hours <= 168:   # 7 days → 30-min buckets
-        return "toStartOfInterval(bucket_start, toIntervalMinute(30))", 1800
+        return "toStartOfInterval(bucket_start, toIntervalMinute(30))", 1800, "traffic_5m"
     if hours <= 720:   # 30 days → 2-hour buckets
-        return "toStartOfInterval(bucket_start, toIntervalHour(2))", 7200
+        return "toStartOfInterval(bucket_start, toIntervalHour(2))", 7200, "traffic_1h"
     if hours <= 2160:  # 90 days → 6-hour buckets
-        return "toStartOfInterval(bucket_start, toIntervalHour(6))", 21600
-    return "toStartOfDay(bucket_start)", 86400
+        return "toStartOfInterval(bucket_start, toIntervalHour(6))", 21600, "traffic_1h"
+    return "toStartOfDay(bucket_start)", 86400, "traffic_1d"
 
 
 def resolve_link_ids(db: Session, link_ids: list[int] | None) -> list[int]:
@@ -127,11 +128,11 @@ def top_as(
     if not selected_link_ids:
         return TopASResponse(from_ts=from_value, to_ts=to_value, limit=limit, link_ids=[], items=[])
 
-    bucket_expr, bucket_secs = _bucket_expr(from_value, to_value)
+    bucket_expr, bucket_secs, table = _bucket_expr(from_value, to_value)
     ch = get_clickhouse_client()
 
     top_rows = ch.query(
-        """
+        f"""
         SELECT
             asn,
             bytes_v4_in + bytes_v4_out + bytes_v6_in + bytes_v6_out AS total_bytes,
@@ -162,14 +163,14 @@ def top_as(
                 sum(flows_v4_out)     AS flows_v4_out,
                 sum(flows_v6_in)      AS flows_v6_in,
                 sum(flows_v6_out)     AS flows_v6_out
-            FROM traffic_5m FINAL
-            WHERE bucket_start >= {from_ts:DateTime}
-              AND bucket_start < {to_ts:DateTime}
-              AND monitored_link_id IN {link_ids:Array(Int32)}
+            FROM {table} FINAL
+            WHERE bucket_start >= {{from_ts:DateTime}}
+              AND bucket_start < {{to_ts:DateTime}}
+              AND monitored_link_id IN {{link_ids:Array(Int32)}}
             GROUP BY asn
         )
         ORDER BY total_bytes DESC
-        LIMIT {limit:UInt32}
+        LIMIT {{limit:UInt32}}
         """,
         parameters={"from_ts": from_value, "to_ts": to_value, "link_ids": selected_link_ids, "limit": limit},
         settings={"max_execution_time": _QUERY_TIMEOUT},
@@ -192,7 +193,7 @@ def top_as(
             sum(bytes_v4_out)     AS bytes_v4_out,
             sum(bytes_v6_in)      AS bytes_v6_in,
             sum(bytes_v6_out)     AS bytes_v6_out
-        FROM traffic_5m FINAL
+        FROM {table} FINAL
         WHERE bucket_start >= {{from_ts:DateTime}}
           AND bucket_start < {{to_ts:DateTime}}
           AND monitored_link_id IN {{link_ids:Array(Int32)}}
@@ -267,7 +268,7 @@ def as_history(
     if not selected_link_ids:
         return ASHistoryResponse(asn=asn, from_ts=from_value, to_ts=to_value, link_ids=[], points=[])
 
-    bucket_expr, bucket_secs = _bucket_expr(from_value, to_value)
+    bucket_expr, bucket_secs, table = _bucket_expr(from_value, to_value)
     ch = get_clickhouse_client()
     as_info = _fetch_as_names(db, [asn])
     as_name, country_code = as_info.get(asn, (None, None))
@@ -288,7 +289,7 @@ def as_history(
             sum(flows_v4_out)     AS flows_v4_out,
             sum(flows_v6_in)      AS flows_v6_in,
             sum(flows_v6_out)     AS flows_v6_out
-        FROM traffic_5m FINAL
+        FROM {table} FINAL
         WHERE bucket_start >= {{from_ts:DateTime}}
           AND bucket_start < {{to_ts:DateTime}}
           AND monitored_link_id IN {{link_ids:Array(Int32)}}
@@ -309,7 +310,7 @@ def as_history(
             sum(bytes_v4_out)     AS bytes_v4_out,
             sum(bytes_v6_in)      AS bytes_v6_in,
             sum(bytes_v6_out)     AS bytes_v6_out
-        FROM traffic_5m FINAL
+        FROM {table} FINAL
         WHERE bucket_start >= {{from_ts:DateTime}}
           AND bucket_start < {{to_ts:DateTime}}
           AND monitored_link_id IN {{link_ids:Array(Int32)}}
@@ -379,11 +380,11 @@ def link_usage(
     if not selected_link_ids:
         return LinkUsageResponse(from_ts=from_value, to_ts=to_value, limit=limit, link_ids=[], links=[])
 
-    bucket_expr, bucket_secs = _bucket_expr(from_value, to_value)
+    bucket_expr, bucket_secs, table = _bucket_expr(from_value, to_value)
     ch = get_clickhouse_client()
 
     top_rows = ch.query(
-        """
+        f"""
         SELECT monitored_link_id, asn, total_bytes
         FROM (
             SELECT
@@ -394,13 +395,13 @@ def link_usage(
                     PARTITION BY monitored_link_id
                     ORDER BY sum(bytes_v4_in + bytes_v4_out + bytes_v6_in + bytes_v6_out) DESC, asn ASC
                 ) AS rn
-            FROM traffic_5m FINAL
-            WHERE bucket_start >= {from_ts:DateTime}
-              AND bucket_start < {to_ts:DateTime}
-              AND monitored_link_id IN {link_ids:Array(Int32)}
+            FROM {table} FINAL
+            WHERE bucket_start >= {{from_ts:DateTime}}
+              AND bucket_start < {{to_ts:DateTime}}
+              AND monitored_link_id IN {{link_ids:Array(Int32)}}
             GROUP BY monitored_link_id, asn
         )
-        WHERE rn <= {limit:UInt32}
+        WHERE rn <= {{limit:UInt32}}
         ORDER BY monitored_link_id ASC, total_bytes DESC, asn ASC
         """,
         parameters={"from_ts": from_value, "to_ts": to_value, "link_ids": selected_link_ids, "limit": limit},
@@ -428,7 +429,7 @@ def link_usage(
             sum(bytes_v4_out)     AS bytes_v4_out,
             sum(bytes_v6_in)      AS bytes_v6_in,
             sum(bytes_v6_out)     AS bytes_v6_out
-        FROM traffic_5m FINAL
+        FROM {table} FINAL
         WHERE bucket_start >= {{from_ts:DateTime}}
           AND bucket_start < {{to_ts:DateTime}}
           AND monitored_link_id IN {{link_ids:Array(Int32)}}

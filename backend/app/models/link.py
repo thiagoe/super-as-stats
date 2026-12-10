@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -21,6 +21,8 @@ class MonitoredLink(Base):
     color_hex: Mapped[str] = mapped_column(String(16))
     sampling_rate_in: Mapped[int] = mapped_column(Integer, default=1)
     sampling_rate_out: Mapped[int] = mapped_column(Integer, default=1)
+    # fixed adjacent AS for single-neighbour (transit) links; used when the flow carries no peer info
+    peer_asn: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

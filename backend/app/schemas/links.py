@@ -14,6 +14,7 @@ class LinkCreate(BaseModel):
     color_hex: str
     sampling_rate_in: int = 1
     sampling_rate_out: int = 1
+    peer_asn: int | None = None
     enabled: bool = True
     change_reason: str | None = None
 
@@ -24,6 +25,15 @@ class LinkCreate(BaseModel):
         if not re.fullmatch(r"[0-9a-fA-F]{6}", v):
             raise ValueError("color_hex must be a 6-digit hex value")
         return v.upper()
+
+    @field_validator("peer_asn")
+    @classmethod
+    def validate_peer_asn(cls, v: int | None) -> int | None:
+        if v in (None, 0):
+            return None
+        if not 0 < v < 2**32:
+            raise ValueError("peer_asn must be between 1 and 4294967295")
+        return v
 
     @field_validator("tag")
     @classmethod
@@ -63,6 +73,7 @@ class LinkResponse(BaseModel):
     color_hex: str
     sampling_rate_in: int
     sampling_rate_out: int
+    peer_asn: int | None = None
     enabled: bool
     valid_to: str | None = None
 
@@ -81,6 +92,23 @@ class LinkResponse(BaseModel):
             color_hex=model.color_hex,
             sampling_rate_in=model.sampling_rate_in,
             sampling_rate_out=model.sampling_rate_out,
+            peer_asn=model.peer_asn,
             enabled=model.enabled,
             valid_to=model.valid_to.isoformat() if model.valid_to else None,
         )
+
+
+class LinkDeletePreview(BaseModel):
+    link_ids: list[int]
+    tags: list[str]
+    has_active_version: bool
+    traffic_rows: int
+    peer_rows: int
+    orphan_routers: list[dict]
+
+
+class LinkDeleteResult(BaseModel):
+    deleted_link_ids: list[int]
+    deleted_router_ids: list[int]
+    traffic_rows_deleted: int
+    traffic_delete_error: str | None = None

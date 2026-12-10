@@ -46,6 +46,7 @@ class CollectorRuntime:
         self.bucket_traffic: dict[tuple[datetime, int, int], BucketCounters] = {}
         self.bucket_peer_traffic: dict[tuple[datetime, int, int, int], BucketPeerCounters] = {}
         self.peer_collection_enabled: bool = False
+        self.next_hop_peer: dict[str, int] = {}  # BGP next-hop IP -> adjacent AS (bgp_next_hop_peer)
         self.templates: dict[str, dict[str, dict]] = {}  # keyed by router_ip
         # metrics
         self._packets_received: int = 0
@@ -97,7 +98,7 @@ class CollectorRuntime:
             link_rows = db.execute(
                 text(
                     """
-                    select ml.id, ml.router_ip_snapshot, ml.ifindex, ml.vlan, ml.protocol, ml.sampling_rate_in, ml.sampling_rate_out
+                    select ml.id, ml.router_ip_snapshot, ml.ifindex, ml.vlan, ml.protocol, ml.sampling_rate_in, ml.sampling_rate_out, ml.peer_asn
                     from monitored_link ml
                     where ml.valid_to is null and ml.enabled = true and ml.protocol is not null
                     order by ml.id asc
@@ -118,6 +119,7 @@ class CollectorRuntime:
                         protocol=row[4],
                         sampling_rate_in=row[5],
                         sampling_rate_out=row[6],
+                        peer_asn=int(row[7]) if row[7] else None,
                     )
                     for row in link_rows
                 ],
@@ -126,6 +128,10 @@ class CollectorRuntime:
                 text("select value_json->>'value' from system_setting where key = 'peer_collection_enabled'")
             ).scalar_one_or_none()
             self.peer_collection_enabled = str(peer_enabled_raw).lower() in ("true", "1") if peer_enabled_raw else False
+            if db.execute(text("select to_regclass('bgp_next_hop_peer')")).scalar_one_or_none():
+                self.next_hop_peer = {
+                    row[0]: int(row[1]) for row in db.execute(text("select next_hop, peer_asn from bgp_next_hop_peer")).all()
+                }
 
             self.active_snapshot = snapshot
             self.rebuild_link_index(snapshot)
@@ -133,11 +139,12 @@ class CollectorRuntime:
             self.state = mark_reload(self.state, generation_value)
             persist_state(self.settings.collector_state_file, self.state)
             LOGGER.info(
-                "collector config reload completed generation=%s links=%s listeners=%s peer_collection=%s",
+                "collector config reload completed generation=%s links=%s listeners=%s peer_collection=%s next_hop_peers=%s",
                 generation_value,
                 len(snapshot.links),
                 len(snapshot.listeners),
                 self.peer_collection_enabled,
+                len(self.next_hop_peer),
             )
             return snapshot
         finally:
@@ -281,6 +288,9 @@ class CollectorRuntime:
         if src_as == 0 and dst_as == 0:
             return
 
+        if self.peer_collection_enabled:
+            self.process_peer(router_ip, normalized, protocol, src_as, dst_as)
+
         if src_as == 0:
             self.aggregate_flow(
                 router_ip=router_ip,
@@ -336,33 +346,45 @@ class CollectorRuntime:
             asn_origin=normalized["asn_origin"],
         )
 
-        if self.peer_collection_enabled and normalized.get("peer_asn"):
-            self.aggregate_peer_flow(
-                router_ip=router_ip,
-                ifindex=normalized["ingress_if"],
-                vlan=normalized["vlan_in"],
-                protocol=protocol,
-                asn=src_as,
-                peer_asn=normalized["peer_asn"],
-                direction="in",
-                ip_version=normalized["ip_version"],
-                bytes_count=normalized["bytes"],
-                packets_count=normalized["packets"],
-                asn_origin=normalized["asn_origin"],
+    def link_peer_asn(self, router_ip: str, ifindex: int | None, vlan: int | None) -> int | None:
+        if ifindex is None:
+            return None
+        link_id = self.link_index.get((router_ip, ifindex, vlan))
+        if link_id is None and vlan is not None:
+            link_id = self.link_index.get((router_ip, ifindex, None))
+        link = self.link_configs_by_id.get(link_id) if link_id is not None else None
+        return link.peer_asn if link else None
+
+    def process_peer(self, router_ip: str, normalized: dict, protocol: str, src_as: int, dst_as: int) -> None:
+        """Peer AS per direction, best source first:
+        in : exported adjacent-previous AS -> link's fixed peer_asn
+        out: exported adjacent-next AS -> BGP next-hop map (IX participants) -> link's fixed peer_asn
+        """
+        common = dict(
+            protocol=protocol,
+            ip_version=normalized["ip_version"],
+            bytes_count=normalized["bytes"],
+            packets_count=normalized["packets"],
+            asn_origin=normalized["asn_origin"],
+        )
+        if src_as:
+            peer_in = normalized["peer_in"] or self.link_peer_asn(router_ip, normalized["ingress_if"], normalized["vlan_in"])
+            if peer_in:
+                self.aggregate_peer_flow(
+                    router_ip=router_ip, ifindex=normalized["ingress_if"], vlan=normalized["vlan_in"],
+                    asn=src_as, peer_asn=peer_in, direction="in", **common,
+                )
+        if dst_as:
+            peer_out = (
+                normalized["peer_out"]
+                or self.next_hop_peer.get(normalized["next_hop"] or "")
+                or self.link_peer_asn(router_ip, normalized["egress_if"], normalized["vlan_out"])
             )
-            self.aggregate_peer_flow(
-                router_ip=router_ip,
-                ifindex=normalized["egress_if"],
-                vlan=normalized["vlan_out"],
-                protocol=protocol,
-                asn=dst_as,
-                peer_asn=normalized["peer_asn"],
-                direction="out",
-                ip_version=normalized["ip_version"],
-                bytes_count=normalized["bytes"],
-                packets_count=normalized["packets"],
-                asn_origin=normalized["asn_origin"],
-            )
+            if peer_out:
+                self.aggregate_peer_flow(
+                    router_ip=router_ip, ifindex=normalized["egress_if"], vlan=normalized["vlan_out"],
+                    asn=dst_as, peer_asn=peer_out, direction="out", **common,
+                )
 
     def normalize_record(self, record: dict, protocol: str) -> dict | None:
         if protocol == "netflow_v9":
@@ -372,7 +394,10 @@ class CollectorRuntime:
             egress_if = record.get("OUTPUT_SNMP")
             src_as = int(record.get("SRC_AS") or 0)
             dst_as = int(record.get("DST_AS") or 0)
-            peer_asn = int(record.get("BGP_NEXT_HOP_IPV4") or record.get("BGP_ADJ_NEXT_AS") or 0) or None
+            peer_out = int(record.get("BGP_ADJ_NEXT_AS") or 0) or None
+            peer_in = int(record.get("BGP_ADJ_PREV_AS") or 0) or None
+            # library spells field 63 "BPG_IPV6_NEXT_HOP"
+            next_hop = record.get("BGP_IPV4_NEXT_HOP") or record.get("BPG_IPV6_NEXT_HOP") or record.get("BGP_IPV6_NEXT_HOP")
             vlan_in = record.get("SRC_VLAN")
             vlan_out = record.get("DST_VLAN")
             _ip_proto_ver = record.get("IP_PROTOCOL_VERSION")
@@ -388,7 +413,9 @@ class CollectorRuntime:
             egress_if = record.get("egressInterface")
             src_as = int(record.get("bgpSourceAsNumber") or 0)
             dst_as = int(record.get("bgpDestinationAsNumber") or 0)
-            peer_asn = int(record.get("bgpNextHopIPv4Address") or record.get("bgpNextAdjacentAsNumber") or 0) or None
+            peer_out = int(record.get("bgpNextAdjacentAsNumber") or 0) or None
+            peer_in = int(record.get("bgpPrevAdjacentAsNumber") or 0) or None
+            next_hop = record.get("bgpNextHopIPv4Address") or record.get("bgpNextHopIPv6Address")
             vlan_in = None
             vlan_out = None
             ip_version = int(record.get("ipVersion") or 0)
@@ -408,7 +435,9 @@ class CollectorRuntime:
             "egress_if": int(egress_if) if egress_if is not None else None,
             "src_as": src_as,
             "dst_as": dst_as,
-            "peer_asn": peer_asn,
+            "peer_in": peer_in,
+            "peer_out": peer_out,
+            "next_hop": str(next_hop) if next_hop not in (None, "0.0.0.0", "::") else None,
             "vlan_in": int(vlan_in) if vlan_in is not None else None,
             "vlan_out": int(vlan_out) if vlan_out is not None else None,
             "ip_version": ip_version,

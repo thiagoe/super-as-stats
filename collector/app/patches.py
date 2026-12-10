@@ -128,6 +128,8 @@ def _patched_v9_options_data_flowset_init(self, data: bytes, template) -> None:
 
 
 def apply() -> None:
+    _v9.V9_FIELD_TYPES.setdefault(128, "BGP_ADJ_NEXT_AS")
+    _v9.V9_FIELD_TYPES.setdefault(129, "BGP_ADJ_PREV_AS")
     _v9.V9DataFlowSet.__init__ = _patched_v9_data_flowset_init
     _v9.V9OptionsDataFlowset.__init__ = _patched_v9_options_data_flowset_init
 

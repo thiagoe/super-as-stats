@@ -1,4 +1,5 @@
 import io
+import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
@@ -6,14 +7,17 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db, require_admin
+from app.db.clickhouse import TRAFFIC_TABLES, get_clickhouse_client
 from app.models.link import MonitoredLink
 from app.models.router import Router
 from app.models.user import User
-from app.schemas.links import LinkCreate, LinkImportRequest, LinkImportResult, LinkResponse
+from app.schemas.links import LinkCreate, LinkDeletePreview, LinkDeleteResult, LinkImportRequest, LinkImportResult, LinkResponse
 from app.services.audit import add_audit_log
 from app.services.settings import bump_collector_generation
 
 router = APIRouter(prefix="/api/links", tags=["links"])
+LOGGER = logging.getLogger("as_stats.links")
+
 
 
 def get_or_create_router(db: Session, router_ip: str, router_name: str) -> Router:
@@ -41,6 +45,7 @@ def _make_link(db: Session, payload: LinkCreate, current_user: User) -> Monitore
         color_hex=payload.color_hex,
         sampling_rate_in=payload.sampling_rate_in,
         sampling_rate_out=payload.sampling_rate_out,
+        peer_asn=payload.peer_asn,
         enabled=payload.enabled,
         changed_by_user_id=current_user.id,
         change_reason=payload.change_reason,
@@ -229,3 +234,139 @@ def create_link_version(link_id: int, payload: LinkCreate, current_user: User = 
     db.commit()
     db.refresh(next_link)
     return LinkResponse.from_model(next_link)
+
+
+# ── permanent deletion ────────────────────────────────────────────────────────
+
+
+def _version_chain(db: Session, link_id: int) -> list[MonitoredLink]:
+    """All versions of a link: walks replaced_by_id backwards and forwards from link_id."""
+    start = db.get(MonitoredLink, link_id)
+    if start is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="link not found")
+    seen: dict[int, MonitoredLink] = {start.id: start}
+    pending = [start]
+    while pending:
+        cur = pending.pop()
+        neighbours = db.query(MonitoredLink).filter(MonitoredLink.replaced_by_id == cur.id).all()
+        if cur.replaced_by_id is not None:
+            nxt = db.get(MonitoredLink, cur.replaced_by_id)
+            if nxt is not None:
+                neighbours.append(nxt)
+        for n in neighbours:
+            if n.id not in seen:
+                seen[n.id] = n
+                pending.append(n)
+    return sorted(seen.values(), key=lambda link: link.id)
+
+
+def _traffic_counts(link_ids: list[int]) -> dict[str, int]:
+    ch = get_clickhouse_client()
+    counts = {}
+    for table in ("traffic_5m", "traffic_peer_5m"):
+        result = ch.query(
+            f"SELECT count() FROM {table} WHERE monitored_link_id IN {{link_ids:Array(Int32)}}",
+            parameters={"link_ids": link_ids},
+        )
+        counts[table] = int(result.result_rows[0][0])
+    return counts
+
+
+def _orphan_routers(db: Session, chain: list[MonitoredLink]) -> list[Router]:
+    """Routers that would have no link version left once the chain is deleted."""
+    chain_ids = {link.id for link in chain}
+    orphans = []
+    for router_id in sorted({link.router_id for link in chain}):
+        others = (
+            db.query(MonitoredLink.id)
+            .filter(MonitoredLink.router_id == router_id, MonitoredLink.id.notin_(chain_ids))
+            .first()
+        )
+        if others is None:
+            r = db.get(Router, router_id)
+            if r is not None:
+                orphans.append(r)
+    return orphans
+
+
+def _router_dict(r: Router) -> dict:
+    return {"id": r.id, "router_ip": r.router_ip, "router_name": r.router_name, "enabled": r.enabled}
+
+
+@router.get("/{link_id}/delete-preview", response_model=LinkDeletePreview)
+def delete_link_preview(link_id: int, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+    chain = _version_chain(db, link_id)
+    ids = [link.id for link in chain]
+    counts = _traffic_counts(ids)
+    return LinkDeletePreview(
+        link_ids=ids,
+        tags=sorted({link.tag for link in chain}),
+        has_active_version=any(link.valid_to is None for link in chain),
+        traffic_rows=counts["traffic_5m"],
+        peer_rows=counts["traffic_peer_5m"],
+        orphan_routers=[_router_dict(r) for r in _orphan_routers(db, chain)],
+    )
+
+
+@router.delete("/{link_id}/purge", response_model=LinkDeleteResult)
+def purge_link(
+    link_id: int,
+    delete_traffic: bool = Query(default=False),
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Permanently delete a link and all its versions. Routers left without links are removed too.
+
+    If traffic exists for any version, the call is refused unless delete_traffic=true,
+    in which case the rows are removed from ClickHouse (asynchronous mutation).
+    """
+    chain = _version_chain(db, link_id)
+    ids = [link.id for link in chain]
+    counts = _traffic_counts(ids)
+    has_traffic = counts["traffic_5m"] > 0 or counts["traffic_peer_5m"] > 0
+    if has_traffic and not delete_traffic:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"link has traffic data ({counts['traffic_5m']} rows); pass delete_traffic=true to remove it too",
+        )
+
+    orphans = _orphan_routers(db, chain)
+    had_active = any(link.valid_to is None for link in chain)
+
+    for link in chain:
+        add_audit_log(db, current_user.id, "monitored_link", link.id, "purge", before_data=LinkResponse.from_model(link).model_dump())
+    for r in orphans:
+        add_audit_log(db, current_user.id, "router", r.id, "purge", before_data=_router_dict(r))
+
+    # break self-references first so rows can be deleted in any order
+    for link in chain:
+        link.replaced_by_id = None
+    db.flush()
+    for link in chain:
+        db.delete(link)
+    db.flush()
+    for r in orphans:
+        db.delete(r)
+    if had_active:
+        bump_collector_generation(db, current_user.id, "link purge")
+    db.commit()
+
+    traffic_error = None
+    if has_traffic:
+        try:
+            ch = get_clickhouse_client()
+            for table in TRAFFIC_TABLES:  # includes the 1h/1d rollups
+                ch.command(
+                    f"ALTER TABLE {table} DELETE WHERE monitored_link_id IN {{link_ids:Array(Int32)}}",
+                    parameters={"link_ids": ids},
+                )
+        except Exception as exc:  # config is already gone; report instead of failing the request
+            LOGGER.exception("traffic delete failed for links %s", ids)
+            traffic_error = str(exc)
+
+    return LinkDeleteResult(
+        deleted_link_ids=ids,
+        deleted_router_ids=[r.id for r in orphans],
+        traffic_rows_deleted=counts["traffic_5m"] if has_traffic and traffic_error is None else 0,
+        traffic_delete_error=traffic_error,
+    )

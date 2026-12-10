@@ -20,6 +20,7 @@ class LinkConfig:
     protocol: str
     sampling_rate_in: int
     sampling_rate_out: int
+    peer_asn: int | None = None
 
 
 @dataclass(slots=True)

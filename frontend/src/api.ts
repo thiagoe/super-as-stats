@@ -62,6 +62,7 @@ export interface MonitoredLink {
   color_hex: string
   sampling_rate_in: number
   sampling_rate_out: number
+  peer_asn: number | null
   enabled: boolean
   valid_to: string | null
 }

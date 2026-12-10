@@ -12,6 +12,8 @@ from app.db.timescale_setup import apply_timescale_setup
 from app.jobs.as_info_refresh import run_as_info_refresh
 from app.jobs.bucket_gap_detector import run_bucket_gap_detector
 from app.jobs.retention_sync import run_retention_sync
+from app.jobs.peeringdb_sync import run_peeringdb_sync
+from app.jobs.traffic_rollup import run_traffic_rollup
 from app.jobs import runner as job_runner
 import app.models  # noqa: F401 — side-effect: registers all models with Base
 from app.models import User
@@ -52,6 +54,8 @@ async def lifespan(_: FastAPI):
     job_runner.register("as_info_refresh", 3600, run_as_info_refresh)
     job_runner.register("bucket_gap_detector", 300, run_bucket_gap_detector)
     job_runner.register("retention_sync", 3600, run_retention_sync)
+    job_runner.register("traffic_rollup", 300, run_traffic_rollup)
+    job_runner.register("peeringdb_sync", 86400, run_peeringdb_sync)
     job_runner.start_all()
     yield
     job_runner.stop_all()

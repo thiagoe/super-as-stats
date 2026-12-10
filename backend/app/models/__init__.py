@@ -4,6 +4,7 @@ from app.models.collector_listener import CollectorListener, CollectorListenerVe
 from app.models.dashboard import Dashboard, DashboardWidget
 from app.models.link import MonitoredLink
 from app.models.maintenance import JobRun, MaintenanceJob
+from app.models.peer_map import BgpNextHopPeer
 from app.models.router import Router
 from app.models.saved_filter import SavedFilter
 from app.models.setting import SystemSetting, SystemSettingHistory
@@ -12,6 +13,7 @@ from app.models.user import User
 __all__ = [
     "AsInfoCache",
     "AuditLog",
+    "BgpNextHopPeer",
     "CollectorListener",
     "CollectorListenerVersion",
     "CountryCache",

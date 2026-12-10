@@ -80,6 +80,7 @@ const form = ref({
   color_hex: '#4f7dff',
   sampling_rate_in: '1',
   sampling_rate_out: '1',
+  peer_asn: '',
   protocol: 'netflow_v9',
   enabled: true,
   change_reason: '',
@@ -89,7 +90,7 @@ function resetForm() {
   form.value = {
     router_ip: '', router_name: '', ifindex: '', vlan: '',
     tag: '', description: '', color_hex: '#4f7dff',
-    sampling_rate_in: '1', sampling_rate_out: '1',
+    sampling_rate_in: '1', sampling_rate_out: '1', peer_asn: '',
     protocol: 'netflow_v9', enabled: true, change_reason: '',
   }
 }
@@ -128,6 +129,7 @@ function openEdit(link: MonitoredLink) {
     color_hex: link.color_hex,
     sampling_rate_in: String(link.sampling_rate_in),
     sampling_rate_out: String(link.sampling_rate_out),
+    peer_asn: link.peer_asn != null ? String(link.peer_asn) : '',
     protocol: link.protocol,
     enabled: link.enabled,
     change_reason: '',
@@ -149,6 +151,7 @@ async function save() {
     color_hex: form.value.color_hex,
     sampling_rate_in: parseInt(form.value.sampling_rate_in),
     sampling_rate_out: parseInt(form.value.sampling_rate_out),
+    peer_asn: String(form.value.peer_asn).trim() !== '' ? parseInt(String(form.value.peer_asn)) : null,
     protocol: form.value.protocol,
     enabled: form.value.enabled,
     change_reason: form.value.change_reason || null,
@@ -177,6 +180,69 @@ async function disable(link: MonitoredLink) {
     alert(e?.response?.data?.detail ?? 'Erro ao desativar')
   }
 }
+
+// ── permanent delete ──────────────────────────────────────────────────────────
+interface DeletePreview {
+  link_ids: number[]
+  tags: string[]
+  has_active_version: boolean
+  traffic_rows: number
+  peer_rows: number
+  orphan_routers: { id: number; router_ip: string; router_name: string }[]
+}
+
+const delTarget = ref<MonitoredLink | null>(null)
+const delPreview = ref<DeletePreview | null>(null)
+const delLoading = ref(false)
+const delRunning = ref(false)
+const delError = ref('')
+const delTraffic = ref(false)
+const delConfirmTag = ref('')
+
+const hasTraffic = () => !!delPreview.value && (delPreview.value.traffic_rows > 0 || delPreview.value.peer_rows > 0)
+const canDelete = () =>
+  !!delPreview.value && !delRunning.value &&
+  delConfirmTag.value.trim() === delTarget.value?.tag &&
+  (!hasTraffic() || delTraffic.value)
+
+async function openDelete(link: MonitoredLink) {
+  delTarget.value = link
+  delPreview.value = null
+  delError.value = ''
+  delTraffic.value = false
+  delConfirmTag.value = ''
+  delLoading.value = true
+  try {
+    const { data } = await http.get<DeletePreview>(`/links/${link.id}/delete-preview`)
+    delPreview.value = data
+  } catch (e: any) {
+    delError.value = e?.response?.data?.detail ?? 'Erro ao carregar prévia da exclusão'
+  } finally {
+    delLoading.value = false
+  }
+}
+
+async function doDelete() {
+  if (!delTarget.value || !canDelete()) return
+  delRunning.value = true
+  delError.value = ''
+  try {
+    const { data } = await http.delete(`/links/${delTarget.value.id}/purge`, {
+      params: { delete_traffic: delTraffic.value },
+    })
+    if (data?.traffic_delete_error) {
+      alert(`Link excluído, mas falhou ao apagar o tráfego: ${data.traffic_delete_error}`)
+    }
+    delTarget.value = null
+    await load()
+  } catch (e: any) {
+    delError.value = e?.response?.data?.detail ?? 'Erro ao excluir'
+  } finally {
+    delRunning.value = false
+  }
+}
+
+const fmtInt = (n: number) => n.toLocaleString('pt-BR')
 
 onMounted(load)
 </script>
@@ -233,6 +299,7 @@ onMounted(load)
             <td class="row-actions">
               <button v-if="!lnk.valid_to" class="btn-secondary btn-sm" @click="openEdit(lnk)">Editar</button>
               <button v-if="!lnk.valid_to" class="btn-danger btn-sm" @click="disable(lnk)">Desativar</button>
+              <button class="btn-danger btn-sm" title="Excluir definitivamente (todas as versões)" @click="openDelete(lnk)">Excluir</button>
             </td>
           </tr>
         </tbody>
@@ -269,6 +336,45 @@ onMounted(load)
           <button class="btn-secondary" @click="showImport = false">Fechar</button>
           <button class="btn-primary" :disabled="importing || !importText.trim()" @click="doImport">
             {{ importing ? 'Importando…' : 'Importar' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- permanent delete modal -->
+    <div v-if="delTarget" class="modal-overlay" @click.self="delTarget = null">
+      <div class="modal" style="width:520px">
+        <p class="modal-title">Excluir link definitivamente</p>
+        <div v-if="delLoading" style="color:var(--text-muted)">Verificando dependências…</div>
+        <template v-else-if="delPreview">
+          <p class="del-warn">
+            Esta ação remove o link <code>{{ delTarget.tag }}</code> e <b>todas as suas versões</b>
+            ({{ delPreview.link_ids.length }}: #{{ delPreview.link_ids.join(', #') }}). Não pode ser desfeita;
+            o conteúdo fica registrado na auditoria.
+          </p>
+          <ul class="del-list">
+            <li v-if="delPreview.has_active_version">A versão ativa será encerrada e o coletor deixará de gravar este link.</li>
+            <li v-if="delPreview.tags.length > 1">Tags nas versões: {{ delPreview.tags.join(', ') }}</li>
+            <li v-for="r in delPreview.orphan_routers" :key="r.id">
+              O roteador <b>{{ r.router_name }}</b> ({{ r.router_ip }}) ficará sem links e também será removido.
+            </li>
+            <li v-if="!hasTraffic()">Nenhum dado de tráfego associado.</li>
+          </ul>
+          <label v-if="hasTraffic()" class="del-traffic">
+            <input type="checkbox" v-model="delTraffic" />
+            Apagar também os dados de tráfego ({{ fmtInt(delPreview.traffic_rows) }} linhas em traffic_5m,
+            {{ fmtInt(delPreview.peer_rows) }} em traffic_peer_5m). Obrigatório para excluir.
+          </label>
+          <div class="form-group">
+            <label>Digite a tag <code>{{ delTarget.tag }}</code> para confirmar</label>
+            <input v-model="delConfirmTag" :placeholder="delTarget.tag" @keyup.enter="doDelete" />
+          </div>
+        </template>
+        <p v-if="delError" class="error-msg">{{ delError }}</p>
+        <div class="modal-actions">
+          <button class="btn-secondary" @click="delTarget = null">Cancelar</button>
+          <button class="btn-danger" :disabled="!canDelete()" @click="doDelete">
+            {{ delRunning ? 'Excluindo…' : 'Excluir definitivamente' }}
           </button>
         </div>
       </div>
@@ -317,6 +423,10 @@ onMounted(load)
             <label>Sampling out</label>
             <input v-model="form.sampling_rate_out" type="number" min="1" />
           </div>
+          <div class="form-group" style="grid-column:span 2">
+            <label>Peer AS fixo (links de trânsito com um único vizinho)</label>
+            <input v-model="form.peer_asn" type="number" min="1" placeholder="opcional — em IX o peer vem do next-hop (PeeringDB)" />
+          </div>
           <div class="form-group">
             <label>Cor</label>
             <div style="display:flex;gap:8px;align-items:center">
@@ -364,6 +474,17 @@ onMounted(load)
   font-size: 12px;
   color: #0a6159;
   margin-bottom: 10px;
+}
+.del-warn { font-size: 13px; margin: 0 0 8px; }
+.del-list { font-size: 12px; color: var(--text-muted); margin: 0 0 12px; padding-left: 18px; }
+.del-list li { margin-bottom: 3px; }
+.del-traffic {
+  display: flex; gap: 8px; align-items: flex-start;
+  font-size: 12px; color: var(--danger);
+  background: rgba(188,72,50,0.08);
+  border: 1px solid rgba(188,72,50,0.25);
+  border-radius: var(--radius);
+  padding: 8px 10px; margin-bottom: 12px;
 }
 .import-error {
   background: rgba(188,72,50,0.08);
