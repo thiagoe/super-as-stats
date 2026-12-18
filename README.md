@@ -1,6 +1,6 @@
 # Super-AS-Stats
 
-**Português** · [English](README.en.md)
+**English** · [Português](README.pt-BR.md)
 
 [![Release](https://img.shields.io/github/v/release/thiagoe/super-as-stats)](https://github.com/thiagoe/super-as-stats/releases)
 ![NetFlow v9 | IPFIX](https://img.shields.io/badge/NetFlow%20v9-IPFIX-0e7c6b)
@@ -9,260 +9,262 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![Vue 3](https://img.shields.io/badge/Vue%203-4FC08D?logo=vuedotjs&logoColor=white)
 
-Super-AS-Stats é uma reescrita moderna do [AS-Stats](https://github.com/manuelkasper/AS-Stats): monitoramento de tráfego **por AS (Autonomous System)** a partir de NetFlow v9 / IPFIX exportado pelos roteadores de borda. Mostra quais redes mais trocam tráfego com você, por qual link (trânsito, IX, PNI), em IPv4 e IPv6, entrada e saída.
+Super-AS-Stats is a modern rewrite of [AS-Stats](https://github.com/manuelkasper/AS-Stats): **per-AS (Autonomous System) traffic monitoring** built from NetFlow v9 / IPFIX exported by edge routers. It shows which networks exchange the most traffic with you, over which link (transit, IX, PNI), for IPv4 and IPv6, inbound and outbound.
 
-Roda em containers, guarda o tráfego no ClickHouse, a configuração no PostgreSQL e é administrado inteiramente pela web — sem arquivos de configuração para editar.
+It runs in containers, stores traffic in ClickHouse and configuration in PostgreSQL, and is managed entirely from the web UI — no configuration files to edit.
 
-![Demonstração: tooltip com o tráfego por link e zoom por arraste no gráfico de um AS](docs/screenshots/demo.gif)
+> The user interface is in Brazilian Portuguese. Screen and button names below are given as they appear in the UI, with an English translation in parentheses where helpful.
+
+![Demo: tooltip with per-link traffic and drag-to-zoom on an AS chart](docs/screenshots/demo.gif)
 
 ---
 
-## Sumário
+## Contents
 
-- [Telas](#telas)
-- [Funcionalidades](#funcionalidades)
-- [Comparado ao AS-Stats original](#comparado-ao-as-stats-original)
-- [Arquitetura](#arquitetura)
-- [Como funciona](#como-funciona)
-- [Instalação](#instalação)
-- [Primeiros passos](#primeiros-passos)
-- [Configuração (variáveis de ambiente)](#configuração-variáveis-de-ambiente)
-- [Usando a interface](#usando-a-interface)
+- [Screens](#screens)
+- [Features](#features)
+- [Compared to the original AS-Stats](#compared-to-the-original-as-stats)
+- [Architecture](#architecture)
+- [How it works](#how-it-works)
+- [Installation](#installation)
+- [Getting started](#getting-started)
+- [Configuration (environment variables)](#configuration-environment-variables)
+- [Using the interface](#using-the-interface)
 - [API](#api)
-- [Operação](#operação)
-- [Estrutura do repositório](#estrutura-do-repositório)
-- [Licença e créditos](#licença-e-créditos)
+- [Operations](#operations)
+- [Repository layout](#repository-layout)
+- [License and credits](#license-and-credits)
 
 ---
 
-## Telas
+## Screens
 
 ### Top AS
 
-Os ASes com mais volume no período, ranqueados por bytes. Cada card traz o AS, o país, o volume total por protocolo e sentido, links para PeeringDB/HE/RIPEstat e os gráficos IPv4 e IPv6 empilhados por link — entrada para cima, saída para baixo. A barra lateral filtra os links considerados.
+The ASes with the most traffic in the selected period, ranked by bytes. Each card shows the AS, its country, total volume per protocol and direction, links to PeeringDB/HE/RIPEstat, and IPv4 and IPv6 charts stacked by link — inbound up, outbound down. The sidebar filters which links are included.
 
-![Top AS: os ASes com mais tráfego nas últimas 24 horas, empilhados por link, IPv4 e IPv6](docs/screenshots/top-as.png)
+![Top AS: the ASes with the most traffic in the last 24 hours, stacked by link, IPv4 and IPv6](docs/screenshots/top-as.png)
 
 ### Tooltip
 
-Passando o mouse sobre o gráfico, o tooltip mostra o tráfego de cada link naquele intervalo de 5 minutos, nos dois sentidos, e o total.
+Hovering over a chart shows each link's traffic for that 5-minute interval, in both directions, plus the total.
 
-![Tooltip com o tráfego por link em um instante](docs/screenshots/tooltip.png)
+![Tooltip with per-link traffic at one point in time](docs/screenshots/tooltip.png)
 
-### Zoom por arraste
+### Drag to zoom
 
-Arraste sobre qualquer gráfico para ampliar o trecho selecionado. O sistema busca os dados de novo com resolução maior (por exemplo, de buckets de 30 min no período de 7 dias para 5 min no trecho ampliado). **Voltar** desfaz os zooms.
+Drag across any chart to zoom into the selected span. Data is fetched again at a finer resolution (for example, from 30-minute buckets over 7 days to 5-minute buckets in the zoomed span). **Voltar** (Back) undoes the zooms.
 
-![Seleção de um trecho do gráfico para dar zoom](docs/screenshots/zoom.png)
+![Selecting a span of the chart to zoom into](docs/screenshots/zoom.png)
 
-### Período personalizado
+### Custom range
 
-Além de 24h, 7d, 30d e 90d, **Personalizado…** aceita início e fim exatos. O intervalo escolhido fica na URL e pode ser compartilhado.
+Besides 24h, 7d, 30d and 90d, **Personalizado…** (Custom…) accepts an exact start and end. The chosen range is kept in the URL and can be shared.
 
-![Seletor de período personalizado](docs/screenshots/range-picker.png)
+![Custom range picker](docs/screenshots/range-picker.png)
 
-### Ver AS
+### Ver AS (View AS)
 
-Histórico de um AS específico em blocos Diário, Semanal, Mensal e Anual, com a linha P95 de cada sentido e links de referência externos.
+History of a single AS in Daily, Weekly, Monthly and Yearly blocks, with the P95 line for each direction and external reference links.
 
-![Tela Ver AS com o histórico do AS15169](docs/screenshots/ver-as.png)
+![Ver AS screen showing the history of AS15169](docs/screenshots/ver-as.png)
 
-### Uso do link
+### Uso do link (Link usage)
 
-Um painel por link monitorado mostrando quem mais usa aquele trânsito, IX ou PNI. Cada AS mantém a mesma cor em todos os painéis.
+One panel per monitored link showing who uses that transit, IX or PNI the most. Each AS keeps the same color across all panels.
 
-![Painel de um link com os Top 10 ASes em IPv4 e IPv6](docs/screenshots/uso-do-link.png)
+![A link panel with the Top 10 ASes for IPv4 and IPv6](docs/screenshots/uso-do-link.png)
 
 ---
 
-## Funcionalidades
+## Features
 
-### Telas
+### Screens
 
-| Tela | O que mostra |
+| Screen | What it shows |
 |---|---|
-| **Top AS** | Os N ASes (padrão 20) com mais volume no período, ranqueados por bytes. Um gráfico por AS, empilhado por link, IPv4 e IPv6 lado a lado. Clique abre o histórico do AS em nova aba. |
-| **Ver AS** | Busca por número de AS. Mostra blocos **Diário, Semanal, Mensal e Anual** do AS, com links de referência (PeeringDB, HE BGP, RIPEstat, Qrator…). |
-| **Uso do link** | Um painel por link monitorado com os Top 10 ASes empilhados, IPv4 e IPv6. Cada AS mantém a mesma cor em todos os painéis. |
-| **Configuração** | (admin) Roteadores, links, listeners do coletor, usuários, parâmetros do sistema e trilha de auditoria. |
+| **Top AS** | The top N ASes (default 20) by volume in the period, ranked by bytes. One chart per AS, stacked by link, IPv4 and IPv6 side by side. Clicking opens the AS history in a new tab. |
+| **Ver AS** (View AS) | Search by AS number. Shows **Daily, Weekly, Monthly and Yearly** blocks for the AS, with reference links (PeeringDB, HE BGP, RIPEstat, Qrator…). |
+| **Uso do link** (Link usage) | One panel per monitored link with the Top 10 ASes stacked, IPv4 and IPv6. Each AS keeps the same color in every panel. |
+| **Configuração** (Settings) | (admin) Routers, links, collector listeners, users, system parameters and audit trail. |
 
-### Gráficos
+### Charts
 
-- **Entrada para cima, saída para baixo**, com linha **P95** rotulada em cada sentido.
-- Cada link tem uma **cor fixa** usada em todas as telas.
-- **Tooltip** ao passar o mouse: valores por link/AS e total naquele instante.
-- **Zoom por arraste**: arraste sobre qualquer gráfico para ampliar o trecho; os dados são buscados de novo com resolução maior. **Voltar** desfaz os zooms.
-- **Períodos**: `24h`, `7d`, `30d`, `90d` ou **Personalizado…** (data/hora de início e fim).
-- Resolução automática conforme o período (5 min até 24h; 30 min até 7d; 2 h até 30d; 6 h até 90d; 1 dia acima disso).
-- Horários exibidos no **fuso local do navegador** (indicado ao lado da hora de atualização).
+- **Inbound up, outbound down**, with a labelled **P95** line for each direction.
+- Each link has a **fixed color** used on every screen.
+- **Tooltip** on hover: values per link/AS and the total at that moment.
+- **Drag to zoom**: drag across any chart to zoom in; data is re-fetched at a finer resolution. **Voltar** (Back) undoes the zooms.
+- **Ranges**: `24h`, `7d`, `30d`, `90d` or **Personalizado…** (Custom…, start and end date/time).
+- Automatic resolution by range (5 min up to 24h; 30 min up to 7d; 2 h up to 30d; 6 h up to 90d; 1 day beyond that).
+- Times shown in the **browser's local time zone** (shown next to the last-update time).
 
-### Operação do dia a dia
+### Day-to-day operation
 
-- **Atualização automática** a cada 5 min (pausa quando a aba está em segundo plano), com indicação de "Atualizado às HH:MM".
-- **Status da coleta** no topo: *Coleta OK*, *Dados atrasados* (nada gravado há mais de 20 min), *Lacunas* ou *Coletor parado*.
-- **Estado na URL**: período, filtro de links e AS buscado ficam na URL — dá para recarregar, favoritar e compartilhar a visão exata.
-- **Filtro de links** na tela Top AS (incluindo "só este link").
-- **Exportação CSV** dos dados brutos de 5 minutos.
+- **Auto refresh** every 5 min (paused while the tab is in the background), showing "Atualizado às HH:MM" (Updated at).
+- **Collection status** at the top: *Coleta OK* (OK), *Dados atrasados* (data delayed — nothing written for more than 20 min), *Lacunas* (gaps) or *Coletor parado* (collector down).
+- **State in the URL**: range, link filter and searched AS live in the URL — reload, bookmark and share the exact view.
+- **Link filter** on the Top AS screen (including "only this link").
+- **CSV export** of the raw 5-minute data.
 
-### Administração
+### Administration
 
-- **Configuração versionada**: toda alteração de link cria uma nova versão (`valid_from`/`valid_to`); o tráfego histórico continua apontando para a versão vigente na época. Mudar a taxa de amostragem ou a cor não reescreve o passado.
-- **Importação em massa** de links colando uma lista em texto (uma linha por link).
-- **Exclusão segura**: desativar um link apenas fecha a versão; a remoção definitiva (com ou sem o tráfego) mostra antes uma prévia do que será apagado.
-- **Usuários** com perfis `admin` e `leitura`; várias sessões simultâneas por usuário (vários navegadores/abas).
-- **Auditoria** de todas as alterações de configuração (quem, quando, antes/depois).
-- **Peer AS**: identifica por qual vizinho BGP o tráfego entrou/saiu (via next-hop + PeeringDB).
+- **Versioned configuration**: every link change creates a new version (`valid_from`/`valid_to`); historical traffic keeps pointing to the version active at the time. Changing the sampling rate or color does not rewrite the past.
+- **Bulk import** of links by pasting a text list (one line per link).
+- **Safe deletion**: disabling a link only closes its version; permanent removal (with or without its traffic) first shows a preview of what will be deleted.
+- **Users** with `admin` and `leitura` (read-only) roles; several concurrent sessions per user (multiple browsers/tabs).
+- **Audit log** of every configuration change (who, when, before/after).
+- **Peer AS**: identifies which BGP neighbour the traffic came in from / went out to (via next-hop + PeeringDB).
 
 ---
 
-## Comparado ao AS-Stats original
+## Compared to the original AS-Stats
 
-| | AS-Stats original | Super-AS-Stats |
+| | Original AS-Stats | Super-AS-Stats |
 |---|---|---|
-| Coleta | NetFlow v5/v8/v9 e sFlow (Perl) | NetFlow v9 e IPFIX (Python) — **sem sFlow** |
-| Armazenamento | Um arquivo RRD por AS | ClickHouse: 5 min (90 dias), 1 h (180 dias), 1 dia (5 anos) |
-| Gráficos | Imagens PNG geradas pelo rrdtool | Interativos no navegador: tooltip, zoom por arraste, período livre |
-| Configuração | Arquivo `knownlinks` | Interface web, com histórico de versões e auditoria (importa `knownlinks`) |
-| Acesso | Sem autenticação própria | Login com usuários administradores e somente leitura |
-| Instalação | Manual (Perl, PHP, rrdtool, cron) | `docker compose up` |
+| Collection | NetFlow v5/v8/v9 and sFlow (Perl) | NetFlow v9 and IPFIX (Python) — **no sFlow** |
+| Storage | One RRD file per AS | ClickHouse: 5 min (90 days), 1 h (180 days), 1 day (5 years) |
+| Charts | PNG images rendered by rrdtool | Interactive in the browser: tooltip, drag-to-zoom, custom range |
+| Configuration | `knownlinks` file | Web UI, with version history and audit log (imports `knownlinks`) |
+| Access | No built-in authentication | Login with admin and read-only users |
+| Installation | Manual (Perl, PHP, rrdtool, cron) | `docker compose up` |
 
 ---
 
-## Arquitetura
+## Architecture
 
 ```
- Roteadores ──NetFlow v9 / IPFIX (UDP)──▶ collector ──▶ ClickHouse ◀── backend (FastAPI) ◀── frontend (Vue, nginx)
-                                             │                            │
-                                             └────────▶ PostgreSQL ◀──────┘
-                                              (lê config)        (config, usuários, auditoria)
+ Routers ──NetFlow v9 / IPFIX (UDP)──▶ collector ──▶ ClickHouse ◀── backend (FastAPI) ◀── frontend (Vue, nginx)
+                                          │                            │
+                                          └────────▶ PostgreSQL ◀──────┘
+                                         (reads config)      (config, users, audit)
 ```
 
-| Container | Imagem / stack | Papel | Porta |
+| Container | Image / stack | Role | Port |
 |---|---|---|---|
-| `frontend` | Vue 3 + Vite + TypeScript, servido por nginx | Interface web; faz proxy de `/api` para o backend | `18080` |
-| `backend` | Python 3 + FastAPI + SQLAlchemy 2 | API REST, autenticação, jobs em segundo plano | `18000` |
-| `collector` | Python 3 (`netflow`) | Recebe UDP dos roteadores, agrega em janelas de 5 min, grava no ClickHouse | portas configuradas na web; `network_mode: host` |
-| `clickhouse` | ClickHouse 24.8 | Séries temporais de tráfego | `127.0.0.1:8123` |
-| `db` | PostgreSQL 16 + TimescaleDB | Configuração, usuários, sessões, auditoria, cache de nomes de AS | `127.0.0.1:5432` |
+| `frontend` | Vue 3 + Vite + TypeScript, served by nginx | Web UI; proxies `/api` to the backend | `18080` |
+| `backend` | Python 3 + FastAPI + SQLAlchemy 2 | REST API, authentication, background jobs | `18000` |
+| `collector` | Python 3 (`netflow`) | Receives UDP from routers, aggregates into 5-min windows, writes to ClickHouse | ports configured in the UI; `network_mode: host` |
+| `clickhouse` | ClickHouse 24.8 | Traffic time series | `127.0.0.1:8123` |
+| `db` | PostgreSQL 16 + TimescaleDB | Configuration, users, sessions, audit, AS name cache | `127.0.0.1:5432` |
 
-### Onde fica cada dado
+### Where data lives
 
-**ClickHouse** (tráfego):
+**ClickHouse** (traffic):
 
-| Tabela | Conteúdo | Retenção |
+| Table | Contents | Retention |
 |---|---|---|
-| `traffic_5m` | bytes por link × AS × janela de 5 min, colunas `bytes_v4_in/out`, `bytes_v6_in/out` | 90 dias |
-| `traffic_1h` | mesmo formato, agregado por hora | 180 dias |
-| `traffic_1d` | mesmo formato, agregado por dia | 5 anos |
-| `traffic_peer_5m` | tráfego por AS × peer AS (vizinho BGP) | 30 dias |
+| `traffic_5m` | bytes per link × AS × 5-min window, columns `bytes_v4_in/out`, `bytes_v6_in/out` | 90 days |
+| `traffic_1h` | same layout, aggregated per hour | 180 days |
+| `traffic_1d` | same layout, aggregated per day | 5 years |
+| `traffic_peer_5m` | traffic per AS × peer AS (BGP neighbour) | 30 days |
 
-A retenção é feita pelo TTL nativo do ClickHouse. Todas as tabelas são `ReplacingMergeTree`: reinserir a mesma janela (ex.: após uma queda do coletor) substitui em vez de duplicar.
+Retention uses ClickHouse's native TTL. All tables are `ReplacingMergeTree`: re-inserting the same window (e.g. after a collector crash) replaces rows instead of duplicating them.
 
-**PostgreSQL** (configuração): `router`, `monitored_link` (versionada), `collector_listener`, `user_account`, `user_session`, `system_setting`, `audit_log`, `as_info_cache`, `bgp_next_hop_peer`.
+**PostgreSQL** (configuration): `router`, `monitored_link` (versioned), `collector_listener`, `user_account`, `user_session`, `system_setting`, `audit_log`, `as_info_cache`, `bgp_next_hop_peer`.
 
-Dois papéis de banco: `as_stats_backend` (leitura e escrita) e `as_stats_collector` (somente leitura no PostgreSQL — o coletor só escreve no ClickHouse).
+Two database roles: `as_stats_backend` (read/write) and `as_stats_collector` (read-only on PostgreSQL — the collector only writes to ClickHouse).
 
 ---
 
-## Como funciona
+## How it works
 
-### 1. Coleta
+### 1. Collection
 
-1. Os **listeners** (porta UDP + protocolo `netflow_v9` ou `ipfix`) são cadastrados na web. O coletor relê a configuração periodicamente e abre/fecha portas sem precisar reiniciar.
-2. Cada fluxo recebido é associado a um **link monitorado** pela chave `IP do roteador + ifIndex + VLAN`. Fluxos sem link correspondente são ignorados.
-3. O **sentido** (entrada/saída) vem da interface: `ifIndex` de entrada = tráfego de entrada; de saída = tráfego de saída. O **AS** é o de origem (entrada) ou de destino (saída), exportado pelo roteador.
-4. Os bytes são multiplicados pela **taxa de amostragem** do link (separada para entrada e saída).
-5. O coletor acumula em memória por janela de **5 minutos** e grava em lotes no ClickHouse. O estado parcial é salvo em disco (`COLLECTOR_STATE_FILE`) e recuperado após reinício.
+1. **Listeners** (UDP port + protocol `netflow_v9` or `ipfix`) are configured in the UI. The collector re-reads its configuration periodically and opens/closes ports without a restart.
+2. Each received flow is matched to a **monitored link** by the key `router IP + ifIndex + VLAN`. Flows with no matching link are ignored.
+3. **Direction** (in/out) comes from the interface: input `ifIndex` = inbound traffic; output = outbound. The **AS** is the source AS (inbound) or destination AS (outbound), as exported by the router.
+4. Bytes are multiplied by the link's **sampling rate** (separate for inbound and outbound).
+5. The collector accumulates in memory per **5-minute** window and writes to ClickHouse in batches. Partial state is saved to disk (`COLLECTOR_STATE_FILE`) and recovered after a restart.
 
-O coletor usa `network_mode: host` para enxergar o IP real dos roteadores (a rede bridge do Docker trocaria o IP de origem).
+The collector uses `network_mode: host` so it sees the routers' real IP addresses (Docker's bridge network would rewrite the source IP).
 
-### 2. Agregação
+### 2. Aggregation
 
-O job `traffic_rollup` (a cada 5 min) gera `traffic_1h` e `traffic_1d` a partir de `traffic_5m`, preenchendo dias faltantes e recalculando a janela recente. Consultas longas leem das tabelas agregadas, então um gráfico de 1 ano continua rápido.
+The `traffic_rollup` job (every 5 min) builds `traffic_1h` and `traffic_1d` from `traffic_5m`, backfilling missing days and recomputing the recent window. Long ranges read from the aggregated tables, so a one-year chart stays fast.
 
-### 3. Consulta
+### 3. Querying
 
-O backend escolhe a tabela e o tamanho do bucket pelo tamanho do período pedido, consulta o ClickHouse com `FINAL` (deduplicação) e devolve séries por link/AS. O frontend preenche os intervalos vazios com zero e desenha os gráficos em SVG.
+The backend picks the table and bucket size from the requested range, queries ClickHouse with `FINAL` (deduplication) and returns series per link/AS. The frontend zero-fills empty intervals and draws the charts as SVG.
 
 ### 4. Peer AS
 
-Os roteadores normalmente não exportam o AS vizinho (campos 128/129), só o **next-hop BGP**. O coletor resolve o vizinho assim:
+Routers usually do not export the neighbour AS (fields 128/129), only the **BGP next-hop**. The collector resolves the neighbour as follows:
 
-- **Links de trânsito** (um único vizinho): usa o `peer_asn` cadastrado no link.
-- **Links de IX**: o job `peeringdb_sync` (diário) baixa do PeeringDB a relação *IP do participante → ASN* e preenche `bgp_next_hop_peer`. Entradas manuais (`source='manual'`) nunca são sobrescritas.
+- **Transit links** (single neighbour): uses the `peer_asn` configured on the link.
+- **IX links**: the `peeringdb_sync` job (daily) downloads the *participant IP → ASN* mapping from PeeringDB into `bgp_next_hop_peer`. Manual entries (`source='manual'`) are never overwritten.
 
-### Jobs em segundo plano (backend)
+### Background jobs (backend)
 
-| Job | Intervalo | Função |
+| Job | Interval | Purpose |
 |---|---|---|
-| `traffic_rollup` | 5 min | Gera as tabelas `traffic_1h` / `traffic_1d` |
-| `bucket_gap_detector` | 5 min | Detecta janelas de 5 min sem dados por link (alimenta o status "Lacunas") |
-| `as_info_refresh` | 1 h | Atualiza nomes e países dos ASes (`data/asinfo.txt` + RIPEstat) |
-| `retention_sync` | 1 h | Registra a configuração de retenção |
-| `peeringdb_sync` | 24 h | Atualiza o mapa next-hop → AS a partir do PeeringDB |
+| `traffic_rollup` | 5 min | Builds the `traffic_1h` / `traffic_1d` tables |
+| `bucket_gap_detector` | 5 min | Detects 5-min windows with no data per link (feeds the "Lacunas" / gaps status) |
+| `as_info_refresh` | 1 h | Updates AS names and countries (`data/asinfo.txt` + RIPEstat) |
+| `retention_sync` | 1 h | Logs the retention settings |
+| `peeringdb_sync` | 24 h | Updates the next-hop → AS map from PeeringDB |
 
-Todos rodam uma vez logo na inicialização.
+All jobs run once immediately at startup.
 
 ---
 
-## Instalação
+## Installation
 
-### Requisitos
+### Requirements
 
-- Linux com Docker e Docker Compose v2
-- Roteadores exportando **NetFlow v9** ou **IPFIX** com campos de AS (`SRC_AS`/`DST_AS` ou `bgpSourceAsNumber`/`bgpDestinationAsNumber`), `ifIndex` de entrada/saída e, para Peer AS, o next-hop BGP
-- Portas UDP liberadas no firewall do servidor para os roteadores
+- Linux with Docker and Docker Compose v2
+- Routers exporting **NetFlow v9** or **IPFIX** with AS fields (`SRC_AS`/`DST_AS` or `bgpSourceAsNumber`/`bgpDestinationAsNumber`), input/output `ifIndex` and, for Peer AS, the BGP next-hop
+- UDP ports open in the server firewall for the routers
 
-### Passo a passo
+### Step by step
 
 ```bash
 git clone git@github.com:thiagoe/super-as-stats.git
 cd super-as-stats
 
-# 1. Senha inicial do administrador
+# 1. Initial admin password
 mkdir -p .secrets
 openssl rand -base64 18 > .secrets/bootstrap_admin_password.txt
 chmod 600 .secrets/bootstrap_admin_password.txt
 
-# 2. Variáveis de ambiente
+# 2. Environment variables
 cp .env.example .env
-#    edite .env: troque TODAS as senhas e o JWT_SECRET_KEY
-#    (gere um com: openssl rand -hex 32)
+#    edit .env: change ALL passwords and JWT_SECRET_KEY
+#    (generate one with: openssl rand -hex 32)
 
-# 3. Subir
+# 3. Start
 docker compose up -d --build
 
-# 4. Conferir
+# 4. Check
 docker compose ps
 curl -s http://127.0.0.1:18000/health
 ```
 
-### Primeiro acesso
+### First login
 
-Não existe senha padrão: o administrador é criado automaticamente na primeira vez que o backend sobe, com o usuário do `.env` e a senha do arquivo criado no passo 1.
+There is no default password: the administrator is created automatically the first time the backend starts, using the username from `.env` and the password from the file created in step 1.
 
-1. **Descubra a senha** gerada no passo 1:
+1. **Get the password** generated in step 1:
    ```bash
    cat .secrets/bootstrap_admin_password.txt
    ```
-2. **Abra** `http://<servidor>:18080` no navegador.
-3. **Entre** com:
-   - **Usuário:** o valor de `BOOTSTRAP_ADMIN_USERNAME` no `.env` — `admin`, se você não alterou o exemplo
-   - **Senha:** o conteúdo do arquivo acima
-4. **Troque a senha** em Configuração → Usuários (menu do usuário, canto superior direito) — você será desconectado e entra de novo com a senha nova. Depois disso o arquivo de senha não é mais lido; você pode esvaziá-lo com `: > .secrets/bootstrap_admin_password.txt`, mas **não o apague** — o `docker compose` exige que ele exista.
+2. **Open** `http://<server>:18080` in a browser.
+3. **Log in** with:
+   - **Username:** the value of `BOOTSTRAP_ADMIN_USERNAME` in `.env` — `admin` if you kept the example
+   - **Password:** the contents of the file above
+4. **Change the password** under Configuração → Usuários (Settings → Users, user menu at the top right) — you will be logged out and log back in with the new password. After that the password file is no longer read; you can empty it with `: > .secrets/bootstrap_admin_password.txt`, but **don't delete it** — `docker compose` requires it to exist.
 
-Prefere escolher a senha em vez de gerar uma aleatória? No passo 1, use `echo 'sua-senha' > .secrets/bootstrap_admin_password.txt`.
+Rather pick your own password than a random one? In step 1, use `echo 'your-password' > .secrets/bootstrap_admin_password.txt`.
 
-**Como funciona:** o `docker-compose.yml` entrega o arquivo ao backend como *secret* (`/run/secrets/bootstrap_admin_password`). Ao iniciar, se **não existir nenhum administrador**, o backend cria um com `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_EMAIL` e essa senha.
+**How it works:** `docker-compose.yml` hands the file to the backend as a *secret* (`/run/secrets/bootstrap_admin_password`). On startup, if **no administrator exists**, the backend creates one with `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_EMAIL` and that password.
 
-#### O login não funciona
+#### Login doesn't work
 
-| Situação | O que fazer |
+| Situation | What to do |
 |---|---|
-| Usuário ou senha inválidos logo na primeira vez | Confira se `.env` tem `BOOTSTRAP_ADMIN_USERNAME` **e** `BOOTSTRAP_ADMIN_EMAIL` preenchidos e se o arquivo de senha não está vazio. Sem qualquer um deles o admin não é criado (sem mensagem de erro). Corrija e rode `docker compose restart backend` |
-| Mudei o arquivo de senha e a senha não mudou | Esperado: o arquivo só é usado para **criar** o admin. Depois disso, troque pela tela de Usuários ou use o comando abaixo |
-| `docker compose up` falha citando `bootstrap_admin_password` | O arquivo `.secrets/bootstrap_admin_password.txt` não existe; refaça o passo 1 |
-| Esqueci a senha do admin | Rode o comando abaixo; ele pede a nova senha sem mostrá-la na tela |
+| Invalid username or password on the very first try | Check that `.env` has both `BOOTSTRAP_ADMIN_USERNAME` **and** `BOOTSTRAP_ADMIN_EMAIL` set and that the password file is not empty. If any is missing the admin is not created (no error message). Fix it and run `docker compose restart backend` |
+| I changed the password file but the password didn't change | Expected: the file is only used to **create** the admin. Afterwards, change it in the Users screen or use the command below |
+| `docker compose up` fails mentioning `bootstrap_admin_password` | `.secrets/bootstrap_admin_password.txt` does not exist; redo step 1 |
+| I forgot the admin password | Run the command below; it asks for the new password without echoing it |
 
 ```bash
 docker compose exec backend python -c "
@@ -272,202 +274,202 @@ from app.models.user import User
 from app.core.security import hash_password
 db = SessionLocal()
 u = db.query(User).filter_by(username='admin').one()
-u.password_hash = hash_password(getpass('Nova senha: '))
+u.password_hash = hash_password(getpass('New password: '))
 u.is_active = True
 db.commit()
-print('Senha alterada para', u.username)"
+print('Password changed for', u.username)"
 ```
 
-Troque `'admin'` pelo nome do usuário, se for outro.
+Replace `'admin'` with the username if it is different.
 
-> **Importante:** `CLICKHOUSE_PASSWORD` não pode ficar vazio — com senha vazia o ClickHouse desativa o acesso de rede do usuário `default` e backend/coletor não conectam.
+> **Important:** `CLICKHOUSE_PASSWORD` must not be empty — with an empty password ClickHouse disables network access for the `default` user and the backend/collector cannot connect.
 
-> As senhas dos papéis `as_stats_backend` e `as_stats_collector` são definidas em `db/init/01-init.sql` e precisam bater com `BACKEND_DATABASE_URL` e `COLLECTOR_DATABASE_URL`. Esse script só roda na **primeira** criação do volume do banco.
+> The passwords for the `as_stats_backend` and `as_stats_collector` roles are set in `db/init/01-init.sql` and must match `BACKEND_DATABASE_URL` and `COLLECTOR_DATABASE_URL`. That script only runs when the database volume is **first** created.
 
-### Atrás de proxy reverso (HTTPS)
+### Behind a reverse proxy (HTTPS)
 
-Publique apenas a porta do frontend (`18080`); ele já encaminha `/api` ao backend. Com HTTPS, defina `SECURE_COOKIES=true`, inclua a URL pública em `CORS_ALLOWED_ORIGINS` e o IP do proxy em `TRUSTED_PROXY_IPS`.
-
----
-
-## Primeiros passos
-
-Depois de entrar como admin, em **Configuração** (menu do usuário, canto superior direito):
-
-1. **Listeners** — cadastre a porta UDP e o protocolo que os roteadores vão usar (ex.: `9995` / `netflow_v9`, `4739` / `ipfix`).
-2. **Roteadores** — cadastre cada roteador pelo IP de origem dos pacotes de flow.
-3. **Links monitorados** — para cada interface monitorada: roteador, `ifIndex`, VLAN (opcional), tag, descrição, cor, taxa de amostragem de entrada/saída e, em links de trânsito, o `peer_asn` do vizinho.
-   - Para cadastrar vários de uma vez, use **Importar** e cole uma linha por link separada por tabulação: `IP⇥ifindex[/VLAN]⇥tag⇥descrição⇥cor⇥amostragem`.
-4. **Configure os roteadores** para exportar flows para `IP-do-servidor:porta`.
-5. Em até 5–10 minutos o status no topo deve mostrar **Coleta OK** e os primeiros dados aparecem em **Top AS**.
-
-Para descobrir o `ifIndex` de uma interface: `show snmp mib ifmib ifindex` (Cisco), `show interfaces <if> | match SNMP` (Juniper), `display interface <if>` (Huawei).
+Expose only the frontend port (`18080`); it already forwards `/api` to the backend. With HTTPS, set `SECURE_COOKIES=true`, add the public URL to `CORS_ALLOWED_ORIGINS` and the proxy IP to `TRUSTED_PROXY_IPS`.
 
 ---
 
-## Configuração (variáveis de ambiente)
+## Getting started
 
-Definidas em `.env` (veja `.env.example`).
+After logging in as admin, open **Configuração** (Settings — user menu, top right):
 
-### Geral / portas
+1. **Listeners** — add the UDP port and protocol the routers will use (e.g. `9995` / `netflow_v9`, `4739` / `ipfix`).
+2. **Roteadores** (Routers) — add each router by the source IP of its flow packets.
+3. **Links monitorados** (Monitored links) — for each monitored interface: router, `ifIndex`, VLAN (optional), tag, description, color, inbound/outbound sampling rate and, for transit links, the neighbour's `peer_asn`.
+   - To add many at once, use **Importar** (Import) and paste one tab-separated line per link: `IP⇥ifindex[/VLAN]⇥tag⇥description⇥color⇥sampling`.
+4. **Configure the routers** to export flows to `server-IP:port`.
+5. Within 5–10 minutes the status at the top should show **Coleta OK** and the first data appears in **Top AS**.
 
-| Variável | Padrão | Descrição |
+To find an interface's `ifIndex`: `show snmp mib ifmib ifindex` (Cisco), `show interfaces <if> | match SNMP` (Juniper), `display interface <if>` (Huawei).
+
+---
+
+## Configuration (environment variables)
+
+Set in `.env` (see `.env.example`).
+
+### General / ports
+
+| Variable | Default | Description |
 |---|---|---|
-| `HOST_FRONTEND_PORT` | `18080` | Porta publicada da interface web |
-| `HOST_BACKEND_PORT` | `18000` | Porta publicada da API |
-| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | — | Banco e superusuário do PostgreSQL |
-| `CLICKHOUSE_PASSWORD` | — | Senha do ClickHouse (**obrigatória, não vazia**) |
+| `HOST_FRONTEND_PORT` | `18080` | Published web UI port |
+| `HOST_BACKEND_PORT` | `18000` | Published API port |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | — | PostgreSQL database and superuser |
+| `CLICKHOUSE_PASSWORD` | — | ClickHouse password (**required, non-empty**) |
 
 ### Backend
 
-| Variável | Padrão | Descrição |
+| Variable | Default | Description |
 |---|---|---|
 | `BACKEND_DATABASE_URL` | — | `postgresql+psycopg://as_stats_backend:...@db:5432/as_stats` |
-| `JWT_SECRET_KEY` | — | Segredo dos tokens (256 bits) |
-| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | Validade do token de acesso |
-| `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `30` | Validade da sessão (cookie HTTP-only) |
-| `CORS_ALLOWED_ORIGINS` | — | Origens permitidas, separadas por vírgula |
-| `TRUSTED_PROXY_IPS` | `127.0.0.1` | Proxies confiáveis (para IP real na auditoria) |
-| `SECURE_COOKIES` | `false` | `true` quando servido por HTTPS |
-| `BOOTSTRAP_ADMIN_USERNAME` / `_EMAIL` / `_PASSWORD_FILE` | — | Admin criado na primeira inicialização |
+| `JWT_SECRET_KEY` | — | Token signing secret (256 bits) |
+| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | Access token lifetime |
+| `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `30` | Session lifetime (HTTP-only cookie) |
+| `CORS_ALLOWED_ORIGINS` | — | Allowed origins, comma-separated |
+| `TRUSTED_PROXY_IPS` | `127.0.0.1` | Trusted proxies (for the real client IP in the audit log) |
+| `SECURE_COOKIES` | `false` | `true` when served over HTTPS |
+| `BOOTSTRAP_ADMIN_USERNAME` / `_EMAIL` / `_PASSWORD_FILE` | — | Admin created on first startup |
 
-### Coletor
+### Collector
 
-| Variável | Padrão | Descrição |
+| Variable | Default | Description |
 |---|---|---|
-| `COLLECTOR_DATABASE_URL` | — | Conexão somente leitura (usa `127.0.0.1`, pois o coletor está na rede do host) |
-| `CONFIG_POLL_INTERVAL_SECONDS` | `30` | Intervalo para reler listeners e links |
-| `BUCKET_INTERVAL_MINUTES` | `5` | Tamanho da janela de agregação |
-| `COLLECTOR_STATE_FILE` | `/var/lib/as-stats/collector-state.json` | Estado parcial para recuperação após queda |
-| `QUEUE_MAXSIZE` | `10000` | Fila de pacotes entre recepção e parsing |
-| `FLUSH_BATCH_SIZE` | `5000` | Linhas por inserção no ClickHouse |
-| `GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS` | `30` | Tempo para gravar o que está em memória ao parar |
-| `COLLECTOR_HEALTH_PORT` | `8080` | Porta HTTP de `/health` e `/metrics` do coletor |
+| `COLLECTOR_DATABASE_URL` | — | Read-only connection (uses `127.0.0.1`, since the collector runs on the host network) |
+| `CONFIG_POLL_INTERVAL_SECONDS` | `30` | How often listeners and links are re-read |
+| `BUCKET_INTERVAL_MINUTES` | `5` | Aggregation window size |
+| `COLLECTOR_STATE_FILE` | `/var/lib/as-stats/collector-state.json` | Partial state for crash recovery |
+| `QUEUE_MAXSIZE` | `10000` | Packet queue between receiving and parsing |
+| `FLUSH_BATCH_SIZE` | `5000` | Rows per ClickHouse insert |
+| `GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS` | `30` | Time allowed to flush in-memory data on stop |
+| `COLLECTOR_HEALTH_PORT` | `8080` | HTTP port for the collector's `/health` and `/metrics` |
 
-### Parâmetros na web (Configuração → Retenção e sistema)
+### Settings in the UI (Configuração → Retenção e sistema)
 
-Retenção do tráfego em dias (padrão 90; a retenção efetiva é aplicada pelo TTL do ClickHouse). Alterações ficam registradas com histórico. Outros parâmetros internos (`peer_collection_enabled`, `peer_history_retention_days`) ficam em `system_setting`.
+Traffic retention in days (default 90; actual expiry is enforced by ClickHouse TTL). Changes are recorded with history. Other internal parameters (`peer_collection_enabled`, `peer_history_retention_days`) live in `system_setting`.
 
 ---
 
-## Usando a interface
+## Using the interface
 
-- **Top AS** — escolha o período e quais links considerar. Cada card mostra o AS, país, volume total e os gráficos IPv4/IPv6. Com a barra lateral fechada, a legenda de cores dos links aparece acima dos gráficos.
-- **Ver AS** — digite o número do AS (com ou sem "AS") e **Buscar**. Arrastar sobre um gráfico abre um bloco **Intervalo selecionado** no topo, que pode ser fechado.
-- **Uso do link** — visão por link: quem mais usa cada trânsito/IX.
-- **Zoom** — arraste horizontalmente sobre o gráfico (mínimo 30 min). Um clique simples continua sendo clique.
-- **Personalizado…** — escolha início e fim exatos; o intervalo vai para a URL (`?from=2026-12-17T20:00&to=2026-12-18T02:00`, hora local).
-- **Atualizar** — botão ao lado da hora da última atualização; a caixa *auto 5 min* liga/desliga a atualização automática (lembrada por tela).
+- **Top AS** — choose the range and which links to include. Each card shows the AS, country, total volume and the IPv4/IPv6 charts. With the sidebar closed, the link color legend appears above the charts.
+- **Ver AS** (View AS) — type the AS number (with or without "AS") and click **Buscar** (Search). Dragging across a chart opens an **Intervalo selecionado** (Selected range) block at the top, which can be closed.
+- **Uso do link** (Link usage) — per-link view: who uses each transit/IX the most.
+- **Zoom** — drag horizontally across a chart (minimum 30 min). A plain click is still a click.
+- **Personalizado…** (Custom…) — pick an exact start and end; the range goes into the URL (`?from=2026-12-17T20:00&to=2026-12-18T02:00`, local time).
+- **Refresh** — button next to the last-update time; the *auto 5 min* checkbox toggles auto refresh (remembered per screen).
 
-Perfil **leitura** vê todas as telas de tráfego; apenas **admin** acessa a Configuração.
+The **leitura** (read-only) role sees all traffic screens; only **admin** can open Configuração.
 
 ---
 
 ## API
 
-Documentação interativa (OpenAPI) em `http://<servidor>:18000/docs`. Todas as rotas exigem `Authorization: Bearer <token>`, exceto login e health.
+Interactive documentation (OpenAPI) at `http://<server>:18000/docs`. Every route requires `Authorization: Bearer <token>`, except login and health.
 
-### Autenticação
+### Authentication
 
-| Método | Rota | Descrição |
+| Method | Route | Description |
 |---|---|---|
-| `POST` | `/api/auth/login` | Usuário e senha → token de acesso + cookie de sessão |
-| `POST` | `/api/auth/refresh` | Renova o token pelo cookie |
-| `POST` | `/api/auth/logout` | Encerra apenas a sessão atual |
-| `GET` | `/api/auth/me` | Usuário logado |
+| `POST` | `/api/auth/login` | Username and password → access token + session cookie |
+| `POST` | `/api/auth/refresh` | Renews the token using the cookie |
+| `POST` | `/api/auth/logout` | Ends only the current session |
+| `GET` | `/api/auth/me` | Current user |
 
-### Tráfego
+### Traffic
 
-| Método | Rota | Descrição |
+| Method | Route | Description |
 |---|---|---|
-| `GET` | `/api/traffic/links` | Links ativos com cor, tag e descrição |
-| `GET` | `/api/traffic/top-as?from=&to=&link_ids=&limit=` | Top N ASes (até 100) com séries por link |
-| `GET` | `/api/traffic/as-history?asn=&from=&to=&link_ids=` | Séries por link de um AS |
-| `GET` | `/api/traffic/link-usage?from=&to=&link_ids=&limit=` | Top N ASes (até 50) por link |
-| `GET` | `/api/traffic/export?from=&to=&link_ids=&asn=` | CSV com linhas brutas de 5 min (até 100 mil) |
+| `GET` | `/api/traffic/links` | Active links with color, tag and description |
+| `GET` | `/api/traffic/top-as?from=&to=&link_ids=&limit=` | Top N ASes (up to 100) with per-link series |
+| `GET` | `/api/traffic/as-history?asn=&from=&to=&link_ids=` | Per-link series for one AS |
+| `GET` | `/api/traffic/link-usage?from=&to=&link_ids=&limit=` | Top N ASes (up to 50) per link |
+| `GET` | `/api/traffic/export?from=&to=&link_ids=&asn=` | CSV of raw 5-min rows (up to 100k) |
 
-`from`/`to` em ISO 8601. Os horários de `bucket_start` nas respostas estão em **UTC sem indicação de fuso** — trate-os como UTC.
+`from`/`to` are ISO 8601. `bucket_start` times in responses are **UTC without a time-zone suffix** — treat them as UTC.
 
-### Configuração (admin)
+### Configuration (admin)
 
-`/api/routers`, `/api/links` (inclui `/import`, `/{id}/versions`, `/{id}/delete-preview`, `/{id}/purge`), `/api/collector/listeners`, `/api/users` (inclui `/{id}/reset-password`), `/api/settings` (inclui `/history`), `/api/audit`.
+`/api/routers`, `/api/links` (including `/import`, `/{id}/versions`, `/{id}/delete-preview`, `/{id}/purge`), `/api/collector/listeners`, `/api/users` (including `/{id}/reset-password`), `/api/settings` (including `/history`), `/api/audit`.
 
-### Saúde
+### Health
 
-| Rota | Descrição |
+| Route | Description |
 |---|---|
-| `GET /health` | Backend no ar |
-| `GET /ready` | Backend pronto para receber requisições |
-| `GET /health/collector` | Status do coletor, último bucket gravado, links ativos |
-| `GET /health/gaps` | Links com lacunas de dados na última hora |
+| `GET /health` | Backend is up |
+| `GET /ready` | Backend is ready to serve requests |
+| `GET /health/collector` | Collector status, last bucket written, active links |
+| `GET /health/gaps` | Links with data gaps in the last hour |
 
 ---
 
-## Operação
+## Operations
 
-### Comandos úteis
+### Useful commands
 
 ```bash
-docker compose ps                         # estado dos containers
-docker compose logs -f collector          # pacotes recebidos, templates, erros de parsing
-docker compose logs -f backend            # API e jobs
-docker compose up -d --build frontend     # publicar alteração no frontend
-docker compose up -d --build backend      # publicar alteração no backend
-curl -s http://127.0.0.1:8080/metrics     # métricas do coletor (rede do host)
+docker compose ps                         # container status
+docker compose logs -f collector          # packets received, templates, parse errors
+docker compose logs -f backend            # API and jobs
+docker compose up -d --build frontend     # deploy a frontend change
+docker compose up -d --build backend      # deploy a backend change
+curl -s http://127.0.0.1:8080/metrics     # collector metrics (host network)
 ```
 
 ### Backup
 
 ```bash
-# Configuração (PostgreSQL)
+# Configuration (PostgreSQL)
 docker compose exec -T db pg_dump -U "$POSTGRES_USER" -Fc as_stats > backup-pg.dump
 
-# Tráfego (ClickHouse), uma tabela por arquivo
+# Traffic (ClickHouse), one file per table
 for t in traffic_5m traffic_1h traffic_1d traffic_peer_5m; do
   docker compose exec -T clickhouse clickhouse-client --password "$CLICKHOUSE_PASSWORD" \
     -q "SELECT * FROM as_stats.$t FORMAT Native" | zstd > "$t.native.zst"
 done
 ```
 
-Guarde também `.env` e `.secrets/`. Restauração: `pg_restore` no banco recém-criado e `INSERT INTO ... FORMAT Native` no ClickHouse.
+Also keep `.env` and `.secrets/`. To restore: `pg_restore` into a freshly created database and `INSERT INTO ... FORMAT Native` in ClickHouse.
 
-### Problemas comuns
+### Troubleshooting
 
-| Sintoma | Causa provável |
+| Symptom | Likely cause |
 |---|---|
-| Status **Coletor parado** | Container `collector` caído ou `COLLECTOR_HEALTH_PORT` diferente entre coletor e backend |
-| Coleta OK mas um link sem dados | IP do roteador, `ifIndex` ou VLAN não batem com o flow; confira nos logs do coletor |
-| Volumes muito baixos/altos | Taxa de amostragem do link errada (o roteador amostra 1:N e o link está com 1) |
-| Logs com *template not recognized* | Normal nos primeiros minutos: o roteador ainda não reenviou o template v9/IPFIX |
-| Backend não conecta no ClickHouse | `CLICKHOUSE_PASSWORD` vazio ou diferente entre os serviços |
-| Peer AS desconhecido em IX | Next-hop ainda não está no PeeringDB; cadastre manualmente em `bgp_next_hop_peer` |
+| Status **Coletor parado** (collector down) | `collector` container down, or `COLLECTOR_HEALTH_PORT` differs between collector and backend |
+| Collection OK but one link has no data | Router IP, `ifIndex` or VLAN don't match the flows; check the collector logs |
+| Volumes far too low/high | Wrong sampling rate on the link (router samples 1:N but the link is set to 1) |
+| *template not recognized* in the logs | Normal for the first minutes: the router hasn't re-sent its v9/IPFIX template yet |
+| Backend can't connect to ClickHouse | `CLICKHOUSE_PASSWORD` empty or different between services |
+| Unknown Peer AS on an IX | Next-hop not in PeeringDB yet; add it manually to `bgp_next_hop_peer` |
 
 ---
 
-## Estrutura do repositório
+## Repository layout
 
 ```
-frontend/         Vue 3 + Vite + TypeScript + Pinia; gráficos em SVG próprio
+frontend/         Vue 3 + Vite + TypeScript + Pinia; hand-made SVG charts
   src/views/        Top AS, Ver AS, Uso do link, Configuração, Login
   src/components/   TrafficChart, RangePicker, RefreshStatus, CollectorStatus, config/*
-  src/composables/  chartUtils (modelo e desenho dos gráficos), timeRange, autoRefresh
+  src/composables/  chartUtils (chart model and drawing), timeRange, autoRefresh
 backend/          FastAPI
-  app/api/          rotas (auth, traffic, links, routers, users, settings, audit…)
-  app/jobs/         jobs em segundo plano
+  app/api/          routes (auth, traffic, links, routers, users, settings, audit…)
+  app/jobs/         background jobs
   app/models/       SQLAlchemy
-  app/db/           conexões, setup do PostgreSQL e ClickHouse
-collector/        receptor NetFlow v9 / IPFIX
-db/init/          SQL inicial do PostgreSQL (papéis, permissões)
-db/clickhouse/    SQL inicial do ClickHouse
-scripts/          utilitários de desenvolvimento
-data/             asinfo.txt (nomes e países dos ASes)
+  app/db/           connections, PostgreSQL and ClickHouse setup
+collector/        NetFlow v9 / IPFIX receiver
+db/init/          initial PostgreSQL SQL (roles, grants)
+db/clickhouse/    initial ClickHouse SQL
+scripts/          development utilities
+data/             asinfo.txt (AS names and countries)
 docker-compose.yml
 ```
 
 ---
 
-## Licença e créditos
+## License and credits
 
-Baseado no [AS-Stats](https://github.com/manuelkasper/AS-Stats) de Manuel Kasper, distribuído sob licença BSD — veja [`LICENSE-AS-Stats.txt`](LICENSE-AS-Stats.txt).
+Based on [AS-Stats](https://github.com/manuelkasper/AS-Stats) by Manuel Kasper, distributed under the BSD license — see [`LICENSE-AS-Stats.txt`](LICENSE-AS-Stats.txt).
 
-Nomes e países de AS: `data/asinfo.txt`, complementado pelo RIPEstat. Dados de peering: [PeeringDB](https://www.peeringdb.com/).
+AS names and countries: `data/asinfo.txt`, complemented by RIPEstat. Peering data: [PeeringDB](https://www.peeringdb.com/).
