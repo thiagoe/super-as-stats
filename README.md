@@ -2,7 +2,7 @@
 
 Monitoramento de tráfego **por AS (Autonomous System)** a partir de NetFlow v9 / IPFIX exportado pelos roteadores de borda. Mostra quais redes mais trocam tráfego com você, por qual link (trânsito, IX, PNI), em IPv4 e IPv6, entrada e saída.
 
-É uma reescrita completa do [AS-Stats](https://github.com/manuelkasper/AS-Stats) (Perl/PHP/RRD). A nova versão roda em containers, guarda o tráfego no ClickHouse, a configuração no PostgreSQL e é administrada inteiramente pela web — sem arquivos `knownlinks` para editar.
+Roda em containers, guarda o tráfego no ClickHouse, a configuração no PostgreSQL e é administrado inteiramente pela web — sem arquivos de configuração para editar.
 
 ![Top AS: os ASes com mais tráfego nas últimas 24 horas, empilhados por link, IPv4 e IPv6](docs/screenshots/top-as.png)
 
@@ -77,7 +77,7 @@ Um painel por link monitorado mostrando quem mais usa aquele trânsito, IX ou PN
 
 ### Gráficos
 
-- **Entrada para cima, saída para baixo** (convenção do AS-Stats original), com linha **P95** rotulada em cada sentido.
+- **Entrada para cima, saída para baixo**, com linha **P95** rotulada em cada sentido.
 - Cada link tem uma **cor fixa** usada em todas as telas.
 - **Tooltip** ao passar o mouse: valores por link/AS e total naquele instante.
 - **Zoom por arraste**: arraste sobre qualquer gráfico para ampliar o trecho; os dados são buscados de novo com resolução maior. **Voltar** desfaz os zooms.
@@ -96,7 +96,7 @@ Um painel por link monitorado mostrando quem mais usa aquele trânsito, IX ou PN
 ### Administração
 
 - **Configuração versionada**: toda alteração de link cria uma nova versão (`valid_from`/`valid_to`); o tráfego histórico continua apontando para a versão vigente na época. Mudar a taxa de amostragem ou a cor não reescreve o passado.
-- **Importação em massa** de links no formato do `knownlinks` legado.
+- **Importação em massa** de links colando uma lista em texto (uma linha por link).
 - **Exclusão segura**: desativar um link apenas fecha a versão; a remoção definitiva (com ou sem o tráfego) mostra antes uma prévia do que será apagado.
 - **Usuários** com perfis `admin` e `leitura`; várias sessões simultâneas por usuário (vários navegadores/abas).
 - **Auditoria** de todas as alterações de configuração (quem, quando, antes/depois).
@@ -145,7 +145,7 @@ Dois papéis de banco: `as_stats_backend` (leitura e escrita) e `as_stats_collec
 ### 1. Coleta
 
 1. Os **listeners** (porta UDP + protocolo `netflow_v9` ou `ipfix`) são cadastrados na web. O coletor relê a configuração periodicamente e abre/fecha portas sem precisar reiniciar.
-2. Cada fluxo recebido é associado a um **link monitorado** pela chave `IP do roteador + ifIndex + VLAN` — a mesma do AS-Stats original. Fluxos sem link correspondente são ignorados.
+2. Cada fluxo recebido é associado a um **link monitorado** pela chave `IP do roteador + ifIndex + VLAN`. Fluxos sem link correspondente são ignorados.
 3. O **sentido** (entrada/saída) vem da interface: `ifIndex` de entrada = tráfego de entrada; de saída = tráfego de saída. O **AS** é o de origem (entrada) ou de destino (saída), exportado pelo roteador.
 4. Os bytes são multiplicados pela **taxa de amostragem** do link (separada para entrada e saída).
 5. O coletor acumula em memória por janela de **5 minutos** e grava em lotes no ClickHouse. O estado parcial é salvo em disco (`COLLECTOR_STATE_FILE`) e recuperado após reinício.
@@ -192,7 +192,7 @@ Todos rodam uma vez logo na inicialização.
 ### Passo a passo
 
 ```bash
-git clone <url-do-repositório> super-as-stats
+git clone git@github.com:thiagoe/super-as-stats.git
 cd super-as-stats
 
 # 1. Senha inicial do administrador
@@ -232,7 +232,7 @@ Depois de entrar como admin, em **Configuração** (menu do usuário, canto supe
 1. **Listeners** — cadastre a porta UDP e o protocolo que os roteadores vão usar (ex.: `9995` / `netflow_v9`, `4739` / `ipfix`).
 2. **Roteadores** — cadastre cada roteador pelo IP de origem dos pacotes de flow.
 3. **Links monitorados** — para cada interface monitorada: roteador, `ifIndex`, VLAN (opcional), tag, descrição, cor, taxa de amostragem de entrada/saída e, em links de trânsito, o `peer_asn` do vizinho.
-   - Quem vem do AS-Stats antigo pode colar o conteúdo do `knownlinks` em **Importar** (`IP⇥ifindex[/VLAN]⇥tag⇥descrição⇥cor⇥amostragem`).
+   - Para cadastrar vários de uma vez, use **Importar** e cole uma linha por link separada por tabulação: `IP⇥ifindex[/VLAN]⇥tag⇥descrição⇥cor⇥amostragem`.
 4. **Configure os roteadores** para exportar flows para `IP-do-servidor:porta`.
 5. Em até 5–10 minutos o status no topo deve mostrar **Coleta OK** e os primeiros dados aparecem em **Top AS**.
 
@@ -437,4 +437,4 @@ docker-compose.yml
 
 Baseado no [AS-Stats](https://github.com/manuelkasper/AS-Stats) de Manuel Kasper, distribuído sob licença BSD — veja [`LICENSE-AS-Stats.txt`](LICENSE-AS-Stats.txt). O histórico de commits do projeto original foi mantido neste repositório.
 
-Nomes e países de AS: `data/asinfo.txt`, herdado do projeto original, complementado pelo RIPEstat. Dados de peering: [PeeringDB](https://www.peeringdb.com/).
+Nomes e países de AS: `data/asinfo.txt`, complementado pelo RIPEstat. Dados de peering: [PeeringDB](https://www.peeringdb.com/).
