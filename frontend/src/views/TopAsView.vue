@@ -2,7 +2,8 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import AppLayout from '../components/AppLayout.vue'
 import http, { type TrafficLinkOption, type TopASItem, type TopASLinkSeries, type TopASResponse } from '../api'
-import { fmt, fmtBps, hexToRgba, countryFlag, buildStackedSVG, rangeParams, RANGE_HOURS, RANGE_LABELS, RANGE_WINDOW_LABEL } from '../composables/chartUtils'
+import TrafficChart from '../components/TrafficChart.vue'
+import { fmt, cssColor, countryFlag, rangeParams, RANGE_HOURS, RANGE_LABELS, RANGE_WINDOW_LABEL, type ChartSeries } from '../composables/chartUtils'
 
 // ── state ────────────────────────────────────────────────────────────────────
 const links = ref<TrafficLinkOption[]>([])
@@ -69,13 +70,36 @@ function soloLink(id: number) {
 
 // ── computed ──────────────────────────────────────────────────────────────────
 const selectedLinkIdSet = computed(() => new Set(selectedLinkIds.value))
+const linkById = computed(() => new Map(links.value.map(l => [l.id, l])))
+const selectedLinks = computed(() => links.value.filter(l => selectedLinkIdSet.value.has(l.id)))
 
-function filteredSeries(item: TopASItem): TopASLinkSeries[] {
-  return item.link_series.filter(ls => selectedLinkIdSet.value.has(ls.monitored_link_id))
+function toChartSeries(ls: TopASLinkSeries): ChartSeries {
+  const link = linkById.value.get(ls.monitored_link_id)
+  return {
+    key: ls.monitored_link_id,
+    label: link?.description || link?.tag || ls.tag,
+    color: ls.color_hex,
+    buckets: ls.buckets,
+  }
 }
 
-function asnLabel(item: TopASItem) {
-  return item.as_name ? `AS${item.asn}: ${item.as_name}` : `AS${item.asn}`
+// Computed once per data/filter change — not on every re-render (e.g. sidebar toggle)
+const seriesByAsn = computed(() => {
+  const m = new Map<number, ChartSeries[]>()
+  for (const item of items.value) {
+    m.set(item.asn, item.link_series
+      .filter(ls => selectedLinkIdSet.value.has(ls.monitored_link_id))
+      .map(toChartSeries))
+  }
+  return m
+})
+
+function verAsUrl(asn: number) {
+  return `/ver-as?asn=${asn}`
+}
+
+function openAs(asn: number) {
+  window.open(verAsUrl(asn), '_blank', 'noopener')
 }
 
 const windowLabel = computed(() => RANGE_WINDOW_LABEL[range.value])
@@ -130,7 +154,7 @@ onMounted(async () => {
             :checked="selectedLinkIds.includes(l.id)"
             @change="toggleLink(l.id)"
           />
-          <span class="link-dot" :style="{ background: '#' + l.color_hex }" />
+          <span class="link-dot" :style="{ background: cssColor(l.color_hex) }" />
           <span class="link-tag" :title="l.description || l.tag">{{ l.description || l.tag }}</span>
           <button
             type="button"
@@ -143,6 +167,11 @@ onMounted(async () => {
 
       <!-- feed -->
       <div class="topas-feed">
+        <div v-if="!sidebarOpen && selectedLinks.length" class="links-legend" aria-label="Legenda dos links">
+          <span v-for="l in selectedLinks" :key="l.id" class="links-legend__item">
+            <span class="link-dot" :style="{ background: cssColor(l.color_hex) }" />{{ l.description || l.tag }}
+          </span>
+        </div>
 
         <div v-if="loading" class="state-msg">Carregando…</div>
         <div v-else-if="error" class="error-msg" style="padding:20px">{{ error }}</div>
@@ -159,7 +188,7 @@ onMounted(async () => {
             <div class="as-entry__rank">#{{ idx + 1 }}</div>
             <div class="as-entry__title">
               <span class="as-flag">{{ countryFlag(item.country_code) }}</span>
-              <strong>AS{{ item.asn }}</strong>
+              <a class="as-entry__asn" :href="verAsUrl(item.asn)" target="_blank" rel="noreferrer" title="Abrir histórico deste AS em nova aba"><strong>AS{{ item.asn }}</strong></a>
               <span v-if="item.as_name" class="as-name-text">{{ item.as_name }}</span>
             </div>
             <div class="as-entry__stat">v4 {{ fmt(item.bytes_v4_in) }} ↑ {{ fmt(item.bytes_v4_out) }} ↓</div>
@@ -177,30 +206,22 @@ onMounted(async () => {
 
           <!-- right: charts -->
           <div class="as-entry__charts">
-            <a
-              class="as-chart-link"
-              :href="`/ver-as?asn=${item.asn}`"
-              target="_blank"
-              rel="noreferrer"
-              title="Ver histórico deste AS"
-            >
-              <div
-                class="as-chart-wrap"
-                v-html="buildStackedSVG(filteredSeries(item), 'ipv4', 'IPv4', bucketSecs, RANGE_HOURS[range], 300, false, false, rangeFrom, rangeTo)"
-              />
-            </a>
-            <a
-              class="as-chart-link"
-              :href="`/ver-as?asn=${item.asn}`"
-              target="_blank"
-              rel="noreferrer"
-              title="Ver histórico deste AS"
-            >
-              <div
-                class="as-chart-wrap"
-                v-html="buildStackedSVG(filteredSeries(item), 'ipv6', 'IPv6', bucketSecs, RANGE_HOURS[range], 300, false, false, rangeFrom, rangeTo)"
-              />
-            </a>
+            <TrafficChart
+              v-for="m in (['ipv4', 'ipv6'] as const)"
+              :key="m"
+              class="as-entry__chart"
+              :series="seriesByAsn.get(item.asn) ?? []"
+              :mode="m"
+              :title="m === 'ipv4' ? 'IPv4' : 'IPv6'"
+              :bucket-secs="bucketSecs"
+              :hours="RANGE_HOURS[range]"
+              :from-ts="rangeFrom"
+              :to-ts="rangeTo"
+              :height="300"
+              clickable
+              click-hint="Clique para abrir o histórico deste AS"
+              @select="openAs(item.asn)"
+            />
           </div>
         </article>
       </div>
@@ -315,9 +336,12 @@ onMounted(async () => {
 
 /* ── charts ── */
 .as-entry__charts { flex: 1; display: flex; gap: 8px; min-width: 0; }
-.as-chart-link { flex: 1; min-width: 0; display: block; cursor: pointer; }
-.as-chart-wrap { width: 100%; }
-.as-chart-wrap :deep(svg.as-chart) { width: 100%; height: auto; min-height: 120px; display: block; background: var(--surface2); border-radius: 4px; }
-.as-chart-link:hover .as-chart-wrap :deep(svg.as-chart) { background: #e8e0d3; }
+.as-entry__chart { flex: 1; min-width: 0; }
+.as-entry__asn { color: var(--text); }
+.as-entry__asn:hover { color: var(--accent); text-decoration: underline; }
+
+/* ── legend strip (sidebar collapsed) ── */
+.links-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 12px; margin-bottom: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.links-legend__item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 
 </style>

@@ -39,7 +39,7 @@ async function submit() {
         </div>
         <div class="form-group">
           <label>Senha</label>
-          <input v-model="password" type="password" placeholder="••••••••" autocomplete="current-password" />
+          <input v-model="password" type="password" autocomplete="current-password" />
         </div>
         <p v-if="error" class="error-msg">{{ error }}</p>
         <button type="submit" class="btn-primary" :disabled="loading" style="width:100%;margin-top:8px">

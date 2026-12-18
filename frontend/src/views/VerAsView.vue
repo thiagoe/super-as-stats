@@ -2,7 +2,8 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
-import { countryFlag, buildStackedSVG } from '../composables/chartUtils'
+import TrafficChart from '../components/TrafficChart.vue'
+import { countryFlag, type ChartSeries } from '../composables/chartUtils'
 
 const route = useRoute()
 import http, { type TrafficLinkOption, type ASHistoryLinkSeries, type ASHistoryResponse } from '../api'
@@ -20,8 +21,7 @@ interface SectionData {
   id: string
   label: string
   hours: number
-  v4Series: ASHistoryLinkSeries[]
-  v6Series: ASHistoryLinkSeries[]
+  series: ChartSeries[]
   bucketSecs: number
   fromTs: Date
   toTs: Date
@@ -31,10 +31,10 @@ interface SectionData {
 
 const _now = new Date()
 const sections = ref<SectionData[]>([
-  { id: 'daily',   label: 'Diário',  hours: 24,   v4Series: [], v6Series: [], bucketSecs: 300,   fromTs: new Date(_now.getTime() - 24*3_600_000),   toTs: new Date(_now), loading: false, error: '' },
-  { id: 'weekly',  label: 'Semanal', hours: 168,  v4Series: [], v6Series: [], bucketSecs: 3600,  fromTs: new Date(_now.getTime() - 168*3_600_000),  toTs: new Date(_now), loading: false, error: '' },
-  { id: 'monthly', label: 'Mensal',  hours: 720,  v4Series: [], v6Series: [], bucketSecs: 14400, fromTs: new Date(_now.getTime() - 720*3_600_000),  toTs: new Date(_now), loading: false, error: '' },
-  { id: 'yearly',  label: 'Anual',   hours: 8760, v4Series: [], v6Series: [], bucketSecs: 86400, fromTs: new Date(_now.getTime() - 8760*3_600_000), toTs: new Date(_now), loading: false, error: '' },
+  { id: 'daily',   label: 'Diário',  hours: 24,   series: [], bucketSecs: 300,   fromTs: new Date(_now.getTime() - 24*3_600_000),   toTs: new Date(_now), loading: false, error: '' },
+  { id: 'weekly',  label: 'Semanal', hours: 168,  series: [], bucketSecs: 3600,  fromTs: new Date(_now.getTime() - 168*3_600_000),  toTs: new Date(_now), loading: false, error: '' },
+  { id: 'monthly', label: 'Mensal',  hours: 720,  series: [], bucketSecs: 14400, fromTs: new Date(_now.getTime() - 720*3_600_000),  toTs: new Date(_now), loading: false, error: '' },
+  { id: 'yearly',  label: 'Anual',   hours: 8760, series: [], bucketSecs: 86400, fromTs: new Date(_now.getTime() - 8760*3_600_000), toTs: new Date(_now), loading: false, error: '' },
 ])
 
 const EXTERNAL_LINKS = [
@@ -46,17 +46,21 @@ const EXTERNAL_LINKS = [
   { label: 'Radar Qrator', url: (n: number) => `https://radar.qrator.net/as${n}/` },
 ]
 
-// buildChart delegates to shared composable — height=200, P95 and legend enabled
-function buildChart(linkSeries: ASHistoryLinkSeries[], mode: 'ipv4' | 'ipv6', title: string, hours: number, bSecs: number): string {
-  return buildStackedSVG(linkSeries, mode, title, bSecs, hours, 200, true, true)
+function toChartSeries(ls: ASHistoryLinkSeries): ChartSeries {
+  const link = links.value.find(l => l.id === ls.monitored_link_id)
+  return {
+    key: ls.monitored_link_id,
+    label: link?.description || link?.tag || ls.tag,
+    color: ls.color_hex,
+    buckets: ls.buckets,
+  }
 }
 
 // ── data loading ──────────────────────────────────────────────────────────────
 async function loadSection(sec: SectionData, currentAsn: number) {
   sec.loading = true
   sec.error = ''
-  sec.v4Series = []
-  sec.v6Series = []
+  sec.series = []
   try {
     const to = new Date()
     const from = new Date(to.getTime() - sec.hours * 3_600_000)
@@ -65,8 +69,7 @@ async function loadSection(sec: SectionData, currentAsn: number) {
     const { data } = await http.get<ASHistoryResponse>('/traffic/as-history', {
       params: { asn: currentAsn, from: from.toISOString(), to: to.toISOString() },
     })
-    sec.v4Series = data.link_series
-    sec.v6Series = data.link_series
+    sec.series = data.link_series.map(toChartSeries)
     sec.bucketSecs = data.bucket_seconds ?? sec.bucketSecs
     if (!asName.value && data.as_name) asName.value = data.as_name
     if (!countryCode.value && data.country_code) countryCode.value = data.country_code
@@ -90,7 +93,7 @@ async function doSearch() {
   asn.value = n
   asName.value = null
   countryCode.value = null
-  sections.value.forEach(s => { s.v4Series = []; s.v6Series = [] })
+  sections.value.forEach(s => { s.series = [] })
   await loadAll(n)
 }
 
@@ -185,18 +188,20 @@ onMounted(async () => {
           <div v-if="sec.loading" class="state-msg">Carregando…</div>
           <div v-else-if="sec.error" class="error-msg">{{ sec.error }}</div>
           <div v-else class="history-section__graphs">
-            <div class="history-graph-card">
-              <div
-                class="chart-wrap"
-                v-html="buildStackedSVG(sec.v4Series, 'ipv4', `AS${asn}${asName ? ' - ' + asName : ''} - IPv4`, sec.bucketSecs, sec.hours, 200, true, true, sec.fromTs, sec.toTs)"
-              />
-            </div>
-            <div class="history-graph-card">
-              <div
-                class="chart-wrap"
-                v-html="buildStackedSVG(sec.v6Series, 'ipv6', `AS${asn}${asName ? ' - ' + asName : ''} - IPv6`, sec.bucketSecs, sec.hours, 200, true, true, sec.fromTs, sec.toTs)"
-              />
-            </div>
+            <TrafficChart
+              v-for="m in (['ipv4', 'ipv6'] as const)"
+              :key="m"
+              :series="sec.series"
+              :mode="m"
+              :title="m === 'ipv4' ? 'IPv4' : 'IPv6'"
+              :bucket-secs="sec.bucketSecs"
+              :hours="sec.hours"
+              :from-ts="sec.fromTs"
+              :to-ts="sec.toTs"
+              :height="220"
+              show-p95
+              show-legend
+            />
           </div>
         </section>
       </div>
@@ -317,37 +322,6 @@ onMounted(async () => {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
-.history-graph-card { min-width: 0; }
-
-/* ── chart ── */
-.chart-wrap { width: 100%; }
-.chart-wrap :deep(svg.as-chart) {
-  width: 100%;
-  height: auto;
-  display: block;
-  background: var(--surface2);
-  border-radius: 4px;
-}
-.chart-wrap :deep(.chart-legend) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  padding: 5px 0 2px 68px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.chart-wrap :deep(.chart-legend-item) {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.chart-wrap :deep(.chart-legend-dot) {
-  width: 14px;
-  height: 4px;
-  border-radius: 2px;
-  flex-shrink: 0;
-}
-
 /* ── misc ── */
 .state-msg { text-align: center; color: var(--text-muted); padding: 30px 0; }
 .veras-empty { text-align: center; color: var(--text-muted); padding: 60px 0; font-size: 13px; }
