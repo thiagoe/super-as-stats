@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, require_admin
 from app.core.security import hash_password
 from app.models.user import User
+from app.models.user_session import UserSession
 from app.schemas.users import UserCreate, UserResetPassword, UserResponse, UserUpdate
 from app.services.audit import add_audit_log
 
@@ -65,6 +66,9 @@ def update_user(user_id: int, payload: UserUpdate, current_user: User = Depends(
         value = getattr(payload, field)
         if value is not None:
             setattr(user, field, value)
+    if payload.is_active is False:
+        # Deactivated users lose every open session immediately
+        db.query(UserSession).filter(UserSession.user_id == user.id).delete()
     add_audit_log(db, current_user.id, "user", user.id, "update", before_data=before, after_data=UserResponse.from_model(user).model_dump())
     db.commit()
     db.refresh(user)
@@ -92,6 +96,7 @@ def reset_password(user_id: int, payload: UserResetPassword, current_user: User 
     user.password_hash = hash_password(payload.password)
     user.refresh_token_hash = None
     user.refresh_token_expires_at = None
+    db.query(UserSession).filter(UserSession.user_id == user.id).delete()
     add_audit_log(db, current_user.id, "user", user.id, "reset_password")
     db.commit()
     return {"status": "password_reset"}

@@ -33,11 +33,19 @@ def create_access_token(subject: str, role: str) -> str:
     return jwt.encode(payload, settings.jwt_secret_key, algorithm="HS256")
 
 
-def create_refresh_token(subject: str) -> tuple[str, datetime]:
+def create_refresh_token(subject: str, sid: str | None = None) -> tuple[str, datetime]:
     settings = get_settings()
     expires_at = datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expire_days)
-    payload: dict[str, Any] = {"sub": subject, "exp": expires_at, "kind": "refresh"}
+    # jti makes every refresh token unique, even when issued within the same second
+    payload: dict[str, Any] = {"sub": subject, "exp": expires_at, "kind": "refresh", "jti": os.urandom(16).hex()}
+    if sid:
+        payload["sid"] = sid
     return jwt.encode(payload, settings.jwt_secret_key, algorithm="HS256"), expires_at
+
+
+def token_digest(token: str) -> str:
+    """Fast hash for high-entropy random tokens (refresh JWTs); passwords keep PBKDF2."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def decode_token(token: str) -> dict[str, Any]:

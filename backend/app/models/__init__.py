@@ -9,6 +9,7 @@ from app.models.router import Router
 from app.models.saved_filter import SavedFilter
 from app.models.setting import SystemSetting, SystemSettingHistory
 from app.models.user import User
+from app.models.user_session import UserSession
 
 __all__ = [
     "AsInfoCache",
@@ -27,4 +28,5 @@ __all__ = [
     "SystemSetting",
     "SystemSettingHistory",
     "User",
+    "UserSession",
 ]
