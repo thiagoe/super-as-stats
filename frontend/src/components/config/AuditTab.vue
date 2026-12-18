@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import http from '../../api'
+import { parseApiTime } from '../../composables/chartUtils'
 
 interface AuditEntry {
   id: number
@@ -19,7 +20,7 @@ const hasMore = ref(true)
 const PAGE_SIZE = 50
 
 function fmt(iso: string) {
-  return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+  return parseApiTime(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 function actionBadge(action: string) {

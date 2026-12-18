@@ -12,6 +12,15 @@ export function esc(s: string | null | undefined): string {
     .replace(/'/g, '&#39;')
 }
 
+/**
+ * Parse a timestamp from the API. ClickHouse bucket times come back as naive
+ * UTC ("2026-12-18T16:20:00", no zone); JS would read those as *local* time and
+ * shift every chart by the UTC offset. Naive strings are therefore taken as UTC.
+ */
+export function parseApiTime(s: string): Date {
+  return new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s) ? s : s + 'Z')
+}
+
 export function rangeParams(range: string): { from: string; to: string } {
   const to = new Date()
   const from = new Date(to.getTime() - RANGE_HOURS[range] * 3_600_000)
@@ -102,7 +111,7 @@ export function buildChartModel(
     const inMap = new Map<number, number>()
     const outMap = new Map<number, number>()
     for (const b of s.buckets) {
-      const t = new Date(b.bucket_start).getTime()
+      const t = parseApiTime(b.bucket_start).getTime()
       const rawIn  = mode === 'ipv4' ? b.bytes_v4_in  : b.bytes_v6_in
       const rawOut = mode === 'ipv4' ? b.bytes_v4_out : b.bytes_v6_out
       inMap.set(t, (inMap.get(t) ?? 0) + rawIn * 8 / bSecs)
@@ -182,9 +191,12 @@ export function xAtIndex(g: ChartGeometry, n: number, i: number): number {
 
 export function fmtTick(ts: number, hours: number): string {
   const d = new Date(ts)
-  return hours <= 24
-    ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-    : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  const hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  if (hours <= 24) return hm
+  // Zoomed windows of a few days need the hour too; very long ones need the year
+  if (hours <= 72) return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + hm
+  if (hours > 24 * 400) return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
 }
 
 const MUTED = '#5f6c72'

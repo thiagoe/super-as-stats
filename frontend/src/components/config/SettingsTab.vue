@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import http, { type Settings } from '../../api'
+import { parseApiTime } from '../../composables/chartUtils'
 
 interface HistoryItem {
   id: number
@@ -129,7 +130,7 @@ async function openStatus() {
 }
 
 function fmtDate(iso: string) {
-  return new Date(iso).toLocaleString('pt-BR')
+  return parseApiTime(iso).toLocaleString('pt-BR')
 }
 
 function keyLabel(key: string) {

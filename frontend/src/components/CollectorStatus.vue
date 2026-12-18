@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import axios from 'axios'
+import { parseApiTime } from '../composables/chartUtils'
 
 interface CollectorHealth {
   reachable: boolean
@@ -37,7 +38,7 @@ async function poll() {
   checkedAt.value = new Date()
 }
 
-const hm = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+const hm = (iso: string) => parseApiTime(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 
 const state = computed<{ level: 'ok' | 'warn' | 'bad' | 'unknown'; label: string; detail: string }>(() => {
   if (!checkedAt.value) return { level: 'unknown', label: 'Coletor…', detail: 'Verificando o coletor' }
@@ -47,7 +48,7 @@ const state = computed<{ level: 'ok' | 'warn' | 'bad' | 'unknown'; label: string
   const last = c.health.last_bucket_persisted
   const parts = [`Último bucket gravado: ${last ? hm(last) : '—'}`]
   if (c.health.active_links != null) parts.push(`Links ativos: ${c.health.active_links}`)
-  if (last && Date.now() - new Date(last).getTime() > STALE_AFTER_MS) {
+  if (last && Date.now() - parseApiTime(last).getTime() > STALE_AFTER_MS) {
     return { level: 'warn', label: 'Dados atrasados', detail: `Nenhum dado novo gravado desde ${hm(last)}.\n${parts.join('\n')}` }
   }
   const nGaps = gaps.value?.links_with_gaps ?? 0
