@@ -13,7 +13,7 @@ import RangePicker from '../components/RangePicker.vue'
 import { useTimeRange } from '../composables/useTimeRange'
 import { resolveRange, rangeLabel, rangeToQuery } from '../composables/timeRange'
 
-// ── AS palette: first 10 match mock-ui, extended so colours rarely repeat ──────
+// ── AS palette: 16 colours so AS colours rarely repeat across panels ──────────
 const AS_PALETTE = [
   '#1F77B4', '#9BD36A', '#FF9C9C', '#F9B35A', '#C4A1D8',
   '#8DB7D6', '#58A63A', '#E53935', '#F28C18', '#7E57C2',

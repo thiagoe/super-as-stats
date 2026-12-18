@@ -398,7 +398,6 @@ collector/        NetFlow v9 / IPFIX receiver
 db/init/          initial PostgreSQL SQL (roles, grants)
 db/clickhouse/    initial ClickHouse SQL
 scripts/          development utilities
-mock-ui/          static prototype used to validate the layout
 data/             asinfo.txt (AS names and countries)
 docker-compose.yml
 ```
