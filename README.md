@@ -22,7 +22,6 @@ Roda em containers, guarda o tráfego no ClickHouse, a configuração no Postgre
 - [Usando a interface](#usando-a-interface)
 - [API](#api)
 - [Operação](#operação)
-- [Desenvolvimento](#desenvolvimento)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Licença e créditos](#licença-e-créditos)
 
@@ -378,37 +377,6 @@ Guarde também `.env` e `.secrets/`. Restauração: `pg_restore` no banco recém
 | Logs com *template not recognized* | Normal nos primeiros minutos: o roteador ainda não reenviou o template v9/IPFIX |
 | Backend não conecta no ClickHouse | `CLICKHOUSE_PASSWORD` vazio ou diferente entre os serviços |
 | Peer AS desconhecido em IX | Next-hop ainda não está no PeeringDB; cadastre manualmente em `bgp_next_hop_peer` |
-
----
-
-## Desenvolvimento
-
-O projeto não tem testes automatizados; valide pela interface e pelos scripts abaixo.
-
-```bash
-# Frontend com hot reload (proxy para o backend em 18000)
-cd frontend && npm install && npm run dev
-npm run build        # checagem de tipos + build de produção
-
-# Backend fora do Docker
-cd backend && pip install -e .
-DATABASE_URL="postgresql+psycopg://..." JWT_SECRET_KEY="dev" uvicorn app.main:app --reload
-
-# Coletor fora do Docker
-cd collector && pip install -e .
-DATABASE_URL="postgresql+psycopg://..." python -m app.main
-
-# Dados de teste
-bash scripts/dev_seed_local.sh            # listener + link de exemplo
-python3 scripts/dev_send_netflow_v9.py    # envia pacotes NetFlow v9 sintéticos
-python3 scripts/dev_check_traffic_5m.py   # confere as linhas gravadas
-```
-
-Decisões de projeto e armadilhas conhecidas (fuso dos timestamps, quirks do ClickHouse 24.8, patches da biblioteca `netflow`) estão documentadas em [`CLAUDE.md`](CLAUDE.md); a arquitetura alvo completa em [`arquitetura.md`](arquitetura.md).
-
-### Esquema do banco
-
-Não há migrations (Alembic). O PostgreSQL é criado por `db/init/*.sql` e ajustado de forma idempotente por `backend/app/db/timescale_setup.py` a cada inicialização; as tabelas do ClickHouse são criadas com `IF NOT EXISTS` por backend e coletor.
 
 ---
 

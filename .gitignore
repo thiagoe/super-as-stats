@@ -34,3 +34,6 @@ grafico.png
 layout*.png
 layout*.jpg
 layoutsitema.png
+
+# Claude Code project instructions (local only)
+CLAUDE.md

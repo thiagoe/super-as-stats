@@ -24,7 +24,6 @@ It runs in containers, stores traffic in ClickHouse and configuration in Postgre
 - [Using the interface](#using-the-interface)
 - [API](#api)
 - [Operations](#operations)
-- [Development](#development)
 - [Repository layout](#repository-layout)
 - [License and credits](#license-and-credits)
 
@@ -380,37 +379,6 @@ Also keep `.env` and `.secrets/`. To restore: `pg_restore` into a freshly create
 | *template not recognized* in the logs | Normal for the first minutes: the router hasn't re-sent its v9/IPFIX template yet |
 | Backend can't connect to ClickHouse | `CLICKHOUSE_PASSWORD` empty or different between services |
 | Unknown Peer AS on an IX | Next-hop not in PeeringDB yet; add it manually to `bgp_next_hop_peer` |
-
----
-
-## Development
-
-The project has no automated tests; validate through the UI and the scripts below.
-
-```bash
-# Frontend with hot reload (proxies to the backend on 18000)
-cd frontend && npm install && npm run dev
-npm run build        # type check + production build
-
-# Backend outside Docker
-cd backend && pip install -e .
-DATABASE_URL="postgresql+psycopg://..." JWT_SECRET_KEY="dev" uvicorn app.main:app --reload
-
-# Collector outside Docker
-cd collector && pip install -e .
-DATABASE_URL="postgresql+psycopg://..." python -m app.main
-
-# Test data
-bash scripts/dev_seed_local.sh            # sample listener + link
-python3 scripts/dev_send_netflow_v9.py    # sends synthetic NetFlow v9 packets
-python3 scripts/dev_check_traffic_5m.py   # checks the rows written
-```
-
-Design decisions and known pitfalls (timestamp time zones, ClickHouse 24.8 quirks, `netflow` library patches) are documented in [`CLAUDE.md`](CLAUDE.md); the full target architecture (in Portuguese) in [`arquitetura.md`](arquitetura.md).
-
-### Database schema
-
-There are no migrations (Alembic). PostgreSQL is created by `db/init/*.sql` and adjusted idempotently by `backend/app/db/timescale_setup.py` on every startup; ClickHouse tables are created with `IF NOT EXISTS` by both backend and collector.
 
 ---
 
