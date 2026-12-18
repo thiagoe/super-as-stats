@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
 import RefreshStatus from '../components/RefreshStatus.vue'
 import ErrorBanner from '../components/ErrorBanner.vue'
@@ -8,7 +8,10 @@ import { useAutoRefresh } from '../composables/useAutoRefresh'
 import { describeError } from '../composables/errors'
 import TrafficChart from '../components/TrafficChart.vue'
 import http, { type LinkUsageResponse, type LinkUsageLinkItem } from '../api'
-import { cssColor, rangeParams, RANGE_HOURS, RANGE_LABELS, RANGE_WINDOW_LABEL, type ChartSeries } from '../composables/chartUtils'
+import { cssColor, type ChartSeries } from '../composables/chartUtils'
+import RangePicker from '../components/RangePicker.vue'
+import { useTimeRange } from '../composables/useTimeRange'
+import { resolveRange, rangeLabel, rangeToQuery } from '../composables/timeRange'
 
 // ── AS palette: first 10 match mock-ui, extended so colours rarely repeat ──────
 const AS_PALETTE = [
@@ -17,20 +20,17 @@ const AS_PALETTE = [
   '#17BECF', '#BCBD22', '#8C564B', '#E377C2', '#2E7D6B', '#C2185B',
 ]
 
-type Range = '24h' | '7d' | '30d' | '90d'
-const RANGES: Range[] = ['24h', '7d', '30d', '90d']
-const route = useRoute()
 const router = useRouter()
 
 // ── state ─────────────────────────────────────────────────────────────────────
-const qRange = String(route.query.range ?? '') as Range
-const range = ref<Range>(RANGES.includes(qRange) ? qRange : '24h')
+const { range, setRange, back, zoom, canGoBack, selectPreset } = useTimeRange()
 const data = ref<LinkUsageLinkItem[]>([])
 const loading = ref(false)
 const error = ref('')
 const bucketSecs = ref(300)
 const rangeFrom = ref<Date>(new Date(Date.now() - 86_400_000))
 const rangeTo = ref<Date>(new Date())
+const loadedHours = ref(24)
 
 // ── data ──────────────────────────────────────────────────────────────────────
 let requestSeq = 0
@@ -38,14 +38,15 @@ async function loadUsage(): Promise<boolean> {
   const seq = ++requestSeq
   loading.value = true
   try {
-    const rp = rangeParams(range.value)
+    const r = resolveRange(range.value)
     const { data: d } = await http.get<LinkUsageResponse>('/traffic/link-usage', {
-      params: { ...rp, limit: 10 },
+      params: { from: r.from.toISOString(), to: r.to.toISOString(), limit: 10 },
     })
     if (seq !== requestSeq) return false
     // Swap grid + data together so old data is never drawn on a new time grid
-    rangeFrom.value = new Date(rp.from)
-    rangeTo.value = new Date(rp.to)
+    rangeFrom.value = r.from
+    rangeTo.value = r.to
+    loadedHours.value = r.hours
     bucketSecs.value = d.bucket_seconds ?? 300
     data.value = d.links
     error.value = ''
@@ -61,7 +62,7 @@ async function loadUsage(): Promise<boolean> {
 const { lastUpdated, auto, run: refresh } = useAutoRefresh(loadUsage, 'uso-do-link')
 
 watch(range, r => {
-  router.replace({ query: r === '24h' ? {} : { range: r } })
+  router.replace({ query: rangeToQuery(r) })
   refresh()
 })
 onMounted(refresh)
@@ -108,21 +109,19 @@ const panels = computed(() => {
       <span class="page-title">Uso do link</span>
       <div class="header-right">
       <RefreshStatus v-model:auto="auto" :last-updated="lastUpdated" :loading="loading" @refresh="refresh" />
-      <div class="range-tabs">
-        <button
-          v-for="r in RANGES"
-          :key="r"
-          class="range-btn"
-          :class="{ active: range === r }"
-          @click="range = r"
-        >{{ RANGE_LABELS[r] }}</button>
-      </div>
+      <RangePicker
+        :range="range"
+        :can-go-back="canGoBack"
+        @preset="selectPreset"
+        @custom="(f, t) => setRange({ kind: 'custom', from: f, to: t })"
+        @back="back"
+      />
       </div>
     </div>
 
     <div class="usage-feed">
         <div class="feed-titlebar">
-          <h3>Top 10 AS — por uso do link <span>({{ RANGE_WINDOW_LABEL[range] }})</span></h3>
+          <h3>Top 10 AS — por uso do link <span>({{ rangeLabel(range) }})</span></h3>
           <span class="feed-hint">⬆ Tráfego de entrada &nbsp; ⬇ Tráfego de saída</span>
         </div>
 
@@ -150,9 +149,11 @@ const panels = computed(() => {
               :mode="m"
               :title="m === 'ipv4' ? 'IPv4' : 'IPv6'"
               :bucket-secs="bucketSecs"
-              :hours="RANGE_HOURS[range]"
+              :hours="loadedHours"
               :from-ts="rangeFrom"
               :to-ts="rangeTo"
+              zoomable
+              @zoom="zoom"
               :width="760"
               :height="320"
             />
@@ -184,11 +185,6 @@ const panels = computed(() => {
 .feed-hint { font-size: 11px; color: var(--text-muted); margin-left: auto; }
 .state-msg { text-align: center; color: var(--text-muted); padding: 60px 0; }
 
-/* range tabs */
-.range-tabs { display: flex; gap: 4px; }
-.range-btn { padding: 5px 12px; font-size: 12px; background: var(--surface2); color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; transition: background 0.15s, color 0.15s; }
-.range-btn:hover { color: var(--text); background: var(--border); }
-.range-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 
 /* link panel */
 .link-panel { margin-bottom: 20px; padding: 16px 20px; }

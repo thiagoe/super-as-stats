@@ -6,6 +6,7 @@ import RefreshStatus from '../components/RefreshStatus.vue'
 import ErrorBanner from '../components/ErrorBanner.vue'
 import { useAutoRefresh } from '../composables/useAutoRefresh'
 import { describeError } from '../composables/errors'
+import { rangeLabel, rangeToQuery, validateCustom } from '../composables/timeRange'
 import TrafficChart from '../components/TrafficChart.vue'
 import { countryFlag, type ChartSeries } from '../composables/chartUtils'
 
@@ -32,6 +33,8 @@ interface SectionData {
   toTs: Date
   loading: boolean
   error: string
+  /** Custom (zoomed) window; absent for the rolling Diário/Semanal/… blocks */
+  fixed?: { from: Date; to: Date }
 }
 
 const _now = new Date()
@@ -65,8 +68,8 @@ function toChartSeries(ls: ASHistoryLinkSeries): ChartSeries {
 async function loadSection(sec: SectionData, currentAsn: number): Promise<boolean> {
   sec.loading = true
   try {
-    const to = new Date()
-    const from = new Date(to.getTime() - sec.hours * 3_600_000)
+    const to = sec.fixed ? sec.fixed.to : new Date()
+    const from = sec.fixed ? sec.fixed.from : new Date(to.getTime() - sec.hours * 3_600_000)
     const { data } = await http.get<ASHistoryResponse>('/traffic/as-history', {
       params: { asn: currentAsn, from: from.toISOString(), to: to.toISOString() },
     })
@@ -88,17 +91,51 @@ async function loadSection(sec: SectionData, currentAsn: number): Promise<boolea
   }
 }
 
+// ── zoomed window ("Intervalo selecionado") ──────────────────────────────────
+const customSection = ref<SectionData | null>(null)
+const allSections = computed(() => (customSection.value ? [customSection.value, ...sections.value] : sections.value))
+
+function makeCustom(from: Date, to: Date): SectionData {
+  return {
+    id: 'custom',
+    label: `Intervalo selecionado · ${rangeLabel({ kind: 'custom', from, to })}`,
+    hours: (to.getTime() - from.getTime()) / 3_600_000,
+    series: [], bucketSecs: 300, fromTs: from, toTs: to,
+    loading: false, error: '',
+    fixed: { from, to },
+  }
+}
+
+function syncUrl() {
+  if (asn.value === null) return
+  const c = customSection.value?.fixed
+  router.replace({ query: { asn: String(asn.value), ...(c ? rangeToQuery({ kind: 'custom', ...c }) : {}) } })
+}
+
+async function zoomTo(from: Date, to: Date) {
+  customSection.value = makeCustom(from, to)
+  syncUrl()
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+  if (asn.value !== null) await loadSection(customSection.value, asn.value)
+}
+
+function closeCustom() {
+  customSection.value = null
+  syncUrl()
+}
+
 async function loadAll(): Promise<boolean> {
   const currentAsn = asn.value
   if (currentAsn === null) return false
-  // Daily first for immediate feedback, the longer ranges in parallel after it
-  const first = await loadSection(sections.value[0], currentAsn)
-  const rest = await Promise.all(sections.value.slice(1).map(sec => loadSection(sec, currentAsn)))
-  return first || rest.some(Boolean)
+  // Selected window / daily first for immediate feedback, the rest in parallel after it
+  const [first, ...others] = allSections.value
+  const firstOk = await loadSection(first, currentAsn)
+  const rest = await Promise.all(others.map(sec => loadSection(sec, currentAsn)))
+  return firstOk || rest.some(Boolean)
 }
 
 const { lastUpdated, auto, run: refresh } = useAutoRefresh(loadAll, 'ver-as')
-const anyLoading = computed(() => sections.value.some(s => s.loading))
+const anyLoading = computed(() => allSections.value.some(s => s.loading))
 
 async function doSearch() {
   const n = parseInt(searchAsn.value)
@@ -109,7 +146,8 @@ async function doSearch() {
   countryCode.value = null
   lastUpdated.value = null
   sections.value.forEach(s => { s.series = []; s.error = '' })
-  router.replace({ query: { asn: String(n) } })
+  if (customSection.value?.fixed) customSection.value = makeCustom(customSection.value.fixed.from, customSection.value.fixed.to)
+  syncUrl()
   await refresh()
 }
 
@@ -125,6 +163,9 @@ onMounted(async () => {
     if (n > 0) {
       searchAsn.value = String(n)
       asn.value = n
+      const qf = typeof route.query.from === 'string' ? new Date(route.query.from) : null
+      const qt = typeof route.query.to === 'string' ? new Date(route.query.to) : null
+      if (qf && qt && validateCustom(qf, qt) === null) customSection.value = makeCustom(qf, qt)
       await refresh()
     }
   }
@@ -205,11 +246,15 @@ onMounted(async () => {
       <!-- sections -->
       <div class="veras-sections">
         <section
-          v-for="sec in sections"
+          v-for="sec in allSections"
           :key="sec.id"
           class="history-section card"
+          :class="{ 'is-custom': sec.fixed }"
         >
-          <div class="history-section__title">{{ sec.label }}</div>
+          <div class="history-section__head">
+            <div class="history-section__title">{{ sec.label }}</div>
+            <button v-if="sec.fixed" type="button" class="btn-secondary btn-sm" @click="closeCustom">Fechar</button>
+          </div>
           <ErrorBanner v-if="sec.error && !sec.loading" :message="sec.error" :stale="sec.series.length > 0" @retry="asn !== null && loadSection(sec, asn)" />
           <div v-if="sec.loading && !sec.series.length" class="state-msg">Carregando…</div>
           <div v-else-if="sec.series.length || !sec.error" class="history-section__graphs" :class="{ 'is-stale': sec.loading }">
@@ -226,6 +271,8 @@ onMounted(async () => {
               :height="220"
               show-p95
               show-legend
+              zoomable
+              @zoom="zoomTo"
             />
           </div>
         </section>
@@ -337,6 +384,9 @@ onMounted(async () => {
 .veras-sections { flex: 1; min-width: 0; }
 
 .history-section { margin-bottom: 16px; padding: 16px; }
+.history-section.is-custom { border-color: rgba(15, 138, 127, 0.45); }
+.history-section__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.history-section__head .history-section__title { margin-bottom: 0; }
 .history-section__title {
   font-size: 13px;
   font-weight: 600;

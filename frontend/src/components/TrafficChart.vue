@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { MIN_SPAN_MS } from '../composables/timeRange'
 import {
   buildChartModel, renderChartSVG, chartGeometry, fmtBps, cssColor,
   type ChartSeries,
@@ -20,15 +21,17 @@ const props = withDefaults(defineProps<{
   emptyText?: string
   clickable?: boolean
   clickHint?: string
+  zoomable?: boolean
 }>(), {
   width: 600,
   height: 300,
   showP95: false,
   showLegend: false,
   clickable: false,
+  zoomable: false,
 })
 
-const emit = defineEmits<{ select: [] }>()
+const emit = defineEmits<{ select: []; zoom: [from: Date, to: Date] }>()
 
 const modeLabel = computed(() => (props.mode === 'ipv4' ? 'IPv4' : 'IPv6'))
 
@@ -64,12 +67,16 @@ const tipFlip = ref(false)
 const plotEl = ref<HTMLElement | null>(null)
 const boxEl = ref<HTMLElement | null>(null)
 
+function idxAt(clientX: number): number {
+  const r = plotEl.value!.getBoundingClientRect()
+  const n = model.value.timestamps.length
+  const frac = Math.min(1, Math.max(0, (clientX - r.left) / r.width))
+  return Math.round(frac * (n - 1))
+}
+
 function onMove(e: MouseEvent) {
   if (!interactive.value || !plotEl.value || !boxEl.value) return
-  const r = plotEl.value.getBoundingClientRect()
-  const n = model.value.timestamps.length
-  const frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
-  hoverIdx.value = Math.round(frac * (n - 1))
+  hoverIdx.value = idxAt(e.clientX)
   const box = boxEl.value.getBoundingClientRect()
   tipLeft.value = e.clientX - box.left
   tipFlip.value = tipLeft.value > box.width / 2
@@ -78,6 +85,78 @@ function onMove(e: MouseEvent) {
 function onLeave() {
   hoverIdx.value = null
 }
+
+// ── drag to zoom ─────────────────────────────────────────────────────────────
+const dragStart = ref<number | null>(null)
+const dragCur = ref<number | null>(null)
+const dragMoved = ref(false) // true once the pointer moved far enough to be a drag, not a click
+let dragStartX = 0
+let suppressClick = false
+const DRAG_THRESHOLD_PX = 6
+
+function spanOf(a: number, b: number) {
+  const ts = model.value.timestamps
+  const lo = Math.min(a, b), hi = Math.max(a, b)
+  return { from: new Date(ts[lo]), to: new Date(ts[hi] + props.bucketSecs * 1000) }
+}
+
+function onDown(e: MouseEvent) {
+  if (!props.zoomable || e.button !== 0 || !plotEl.value) return
+  e.preventDefault() // no text selection while dragging
+  dragStart.value = dragCur.value = idxAt(e.clientX)
+  dragStartX = e.clientX
+  dragMoved.value = false
+  window.addEventListener('mousemove', onDragMove)
+  window.addEventListener('mouseup', onUp)
+}
+
+function onDragMove(e: MouseEvent) {
+  if (dragStart.value === null || !plotEl.value) return
+  if (Math.abs(e.clientX - dragStartX) >= DRAG_THRESHOLD_PX) dragMoved.value = true
+  dragCur.value = idxAt(e.clientX)
+}
+
+function endDrag() {
+  window.removeEventListener('mousemove', onDragMove)
+  window.removeEventListener('mouseup', onUp)
+  dragStart.value = dragCur.value = null
+}
+
+function onUp() {
+  const a = dragStart.value, b = dragCur.value, moved = dragMoved.value
+  endDrag()
+  dragMoved.value = false
+  if (a === null || b === null || a === b || !moved) return // a click, not a drag
+  // A drag is never a click. The click (if any) fires right after mouseup, so
+  // clear the flag on the next tick in case the button was released elsewhere.
+  suppressClick = true
+  window.setTimeout(() => { suppressClick = false }, 0)
+  const { from, to } = spanOf(a, b)
+  if (to.getTime() - from.getTime() >= MIN_SPAN_MS) emit('zoom', from, to)
+}
+
+onBeforeUnmount(endDrag)
+
+const dragging = computed(() => dragMoved.value && dragStart.value !== null && dragCur.value !== null && dragStart.value !== dragCur.value)
+
+const selection = computed(() => {
+  if (!dragging.value) return null
+  const n = model.value.timestamps.length
+  const a = Math.min(dragStart.value!, dragCur.value!), b = Math.max(dragStart.value!, dragCur.value!)
+  const { from, to } = spanOf(a, b)
+  const tooShort = to.getTime() - from.getTime() < MIN_SPAN_MS
+  const hm = (d: Date) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  const dm = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  const label = from.toDateString() === to.toDateString()
+    ? `${dm(from)} ${hm(from)}–${hm(to)}`
+    : `${dm(from)} ${hm(from)} – ${dm(to)} ${hm(to)}`
+  return {
+    left: `${(a / (n - 1)) * 100}%`,
+    width: `${((b - a) / (n - 1)) * 100}%`,
+    label: tooShort ? 'mínimo 30 min' : label,
+    tooShort,
+  }
+})
 
 const cursorPct = computed(() => {
   const n = model.value.timestamps.length
@@ -95,7 +174,7 @@ function fmtBucket(ts: number): string {
 
 const tip = computed(() => {
   const i = hoverIdx.value
-  if (i === null) return null
+  if (i === null || dragging.value) return null
   const m = model.value
   const rows = props.series
     .map((s, si) => ({ key: s.key, label: s.label, color: cssColor(s.color), vin: m.ins[si][i], vout: m.outs[si][i] }))
@@ -111,6 +190,7 @@ const tip = computed(() => {
 })
 
 function onClick() {
+  if (suppressClick) { suppressClick = false; return }
   if (props.clickable) emit('select')
 }
 </script>
@@ -129,11 +209,21 @@ function onClick() {
         v-if="interactive"
         ref="plotEl"
         class="traffic-chart__plot"
+        :class="{ 'is-zoomable': zoomable }"
         :style="plotStyle"
         @mousemove="onMove"
         @mouseleave="onLeave"
+        @mousedown="onDown"
       >
-        <div v-if="hoverIdx !== null" class="traffic-chart__cursor" :style="{ left: cursorPct + '%' }" />
+        <div v-if="hoverIdx !== null && !dragging" class="traffic-chart__cursor" :style="{ left: cursorPct + '%' }" />
+        <div
+          v-if="selection"
+          class="traffic-chart__sel"
+          :class="{ 'is-short': selection.tooShort }"
+          :style="{ left: selection.left, width: selection.width }"
+        >
+          <span class="traffic-chart__sel-label">{{ selection.label }}</span>
+        </div>
       </div>
 
       <div
@@ -193,6 +283,21 @@ function onClick() {
 .traffic-chart__box.is-clickable:hover .traffic-chart__svg :deep(svg.traffic-chart-svg) { background: #ebe3d6; }
 
 .traffic-chart__plot { position: absolute; }
+.traffic-chart__plot.is-zoomable { cursor: crosshair; }
+.traffic-chart__sel {
+  position: absolute; top: 0; bottom: 0;
+  background: rgba(15, 138, 127, 0.16);
+  border-left: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+  pointer-events: none;
+}
+.traffic-chart__sel.is-short { background: rgba(188, 72, 50, 0.12); border-color: var(--danger); }
+.traffic-chart__sel-label {
+  position: absolute; top: 4px; left: 50%; transform: translateX(-50%);
+  padding: 1px 6px; white-space: nowrap;
+  font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 4px;
+}
 .traffic-chart__cursor {
   position: absolute;
   top: 0;

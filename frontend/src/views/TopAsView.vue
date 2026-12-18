@@ -8,18 +8,18 @@ import { useAutoRefresh } from '../composables/useAutoRefresh'
 import { describeError } from '../composables/errors'
 import http, { type TrafficLinkOption, type TopASItem, type TopASLinkSeries, type TopASResponse } from '../api'
 import TrafficChart from '../components/TrafficChart.vue'
-import { fmt, cssColor, countryFlag, rangeParams, RANGE_HOURS, RANGE_LABELS, RANGE_WINDOW_LABEL, type ChartSeries } from '../composables/chartUtils'
+import { fmt, cssColor, countryFlag, type ChartSeries } from '../composables/chartUtils'
+import RangePicker from '../components/RangePicker.vue'
+import { useTimeRange } from '../composables/useTimeRange'
+import { resolveRange, rangeLabel, rangeToQuery } from '../composables/timeRange'
 
-type Range = '24h' | '7d' | '30d' | '90d'
-const RANGES: Range[] = ['24h', '7d', '30d', '90d']
 const route = useRoute()
 const router = useRouter()
 
 // ── state ────────────────────────────────────────────────────────────────────
 const links = ref<TrafficLinkOption[]>([])
 const selectedLinkIds = ref<number[]>([])
-const qRange = String(route.query.range ?? '') as Range
-const range = ref<Range>(RANGES.includes(qRange) ? qRange : '24h')
+const { range, setRange, back, zoom, canGoBack, selectPreset } = useTimeRange()
 const items = ref<TopASItem[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -27,6 +27,7 @@ const sidebarOpen = ref(true)
 const bucketSecs = ref(300)
 const rangeFrom = ref<Date>(new Date(Date.now() - 86_400_000))
 const rangeTo = ref<Date>(new Date())
+const loadedHours = ref(24)
 
 // ── constants ─────────────────────────────────────────────────────────────────
 const EXTERNAL_LINKS = [
@@ -63,16 +64,17 @@ async function loadTopAs(): Promise<boolean> {
   const seq = ++requestSeq
   loading.value = true
   try {
-    const rp = rangeParams(range.value)
-    const params: Record<string, unknown> = { ...rp, limit: 20 }
+    const r = resolveRange(range.value)
+    const params: Record<string, unknown> = { from: r.from.toISOString(), to: r.to.toISOString(), limit: 20 }
     if (selectedLinkIds.value.length !== links.value.length) {
       params['link_ids'] = selectedLinkIds.value
     }
     const { data } = await http.get<TopASResponse>('/traffic/top-as', { params })
     if (seq !== requestSeq) return false // a newer request superseded this one
     // Swap grid + data together so old data is never drawn on a new time grid
-    rangeFrom.value = new Date(rp.from)
-    rangeTo.value = new Date(rp.to)
+    rangeFrom.value = r.from
+    rangeTo.value = r.to
+    loadedHours.value = r.hours
     bucketSecs.value = data.bucket_seconds ?? 300
     items.value = data.items
     error.value = ''
@@ -134,11 +136,11 @@ function openAs(asn: number) {
   window.open(verAsUrl(asn), '_blank', 'noopener')
 }
 
-const windowLabel = computed(() => RANGE_WINDOW_LABEL[range.value])
+const windowLabel = computed(() => rangeLabel(range.value))
 
 function syncUrl() {
   const query: Record<string, string> = {}
-  if (range.value !== '24h') query.range = range.value
+  Object.assign(query, rangeToQuery(range.value))
   if (links.value.length && selectedLinkIds.value.length !== links.value.length) {
     query.links = selectedLinkIds.value.length ? [...selectedLinkIds.value].sort((a, b) => a - b).join(',') : 'none'
   }
@@ -171,15 +173,13 @@ onMounted(async () => {
       </div>
       <div class="header-right">
       <RefreshStatus v-model:auto="auto" :last-updated="lastUpdated" :loading="loading" @refresh="refresh" />
-      <div class="range-tabs">
-        <button
-          v-for="r in RANGES"
-          :key="r"
-          class="range-btn"
-          :class="{ active: range === r }"
-          @click="range = r"
-        >{{ RANGE_LABELS[r] }}</button>
-      </div>
+      <RangePicker
+        :range="range"
+        :can-go-back="canGoBack"
+        @preset="selectPreset"
+        @custom="(f, t) => setRange({ kind: 'custom', from: f, to: t })"
+        @back="back"
+      />
       </div>
     </div>
 
@@ -265,12 +265,14 @@ onMounted(async () => {
               :mode="m"
               :title="m === 'ipv4' ? 'IPv4' : 'IPv6'"
               :bucket-secs="bucketSecs"
-              :hours="RANGE_HOURS[range]"
+              :hours="loadedHours"
               :from-ts="rangeFrom"
               :to-ts="rangeTo"
+              zoomable
+              @zoom="zoom"
               :height="300"
               clickable
-              click-hint="Clique para abrir o histórico deste AS"
+              click-hint="Clique para abrir o histórico deste AS · arraste para dar zoom"
               @select="openAs(item.asn)"
             />
           </div>
@@ -363,11 +365,6 @@ onMounted(async () => {
 .topas-feed { flex: 1; min-width: 0; }
 .state-msg { text-align: center; color: var(--text-muted); padding: 60px 0; }
 
-/* ── range tabs ── */
-.range-tabs { display: flex; gap: 4px; }
-.range-btn { padding: 5px 12px; font-size: 12px; background: var(--surface2); color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; transition: background 0.15s, color 0.15s; }
-.range-btn:hover { color: var(--text); background: var(--border); }
-.range-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 
 /* ── entry ── */
 .as-entry {
