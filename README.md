@@ -2,7 +2,7 @@
 
 Monitoramento de tráfego **por AS (Autonomous System)** a partir de NetFlow v9 / IPFIX exportado pelos roteadores de borda. Mostra quais redes mais trocam tráfego com você, por qual link (trânsito, IX, PNI), em IPv4 e IPv6, entrada e saída.
 
-É uma reescrita completa do [AS-Stats](https://github.com/manuelkasper/AS-Stats) (Perl/PHP/RRD), mantida em `as-stats-antigo/` apenas como referência. A nova versão roda em containers, guarda o tráfego no ClickHouse, a configuração no PostgreSQL e é administrada inteiramente pela web — sem arquivos `knownlinks` para editar.
+É uma reescrita completa do [AS-Stats](https://github.com/manuelkasper/AS-Stats) (Perl/PHP/RRD). A nova versão roda em containers, guarda o tráfego no ClickHouse, a configuração no PostgreSQL e é administrada inteiramente pela web — sem arquivos `knownlinks` para editar.
 
 ![Top AS: os ASes com mais tráfego nas últimas 24 horas, empilhados por link, IPv4 e IPv6](docs/screenshots/top-as.png)
 
@@ -173,7 +173,7 @@ Os roteadores normalmente não exportam o AS vizinho (campos 128/129), só o **n
 |---|---|---|
 | `traffic_rollup` | 5 min | Gera as tabelas `traffic_1h` / `traffic_1d` |
 | `bucket_gap_detector` | 5 min | Detecta janelas de 5 min sem dados por link (alimenta o status "Lacunas") |
-| `as_info_refresh` | 1 h | Atualiza nomes e países dos ASes (`asinfo.txt`) |
+| `as_info_refresh` | 1 h | Atualiza nomes e países dos ASes (`data/asinfo.txt` + RIPEstat) |
 | `retention_sync` | 1 h | Registra a configuração de retenção |
 | `peeringdb_sync` | 24 h | Atualiza o mapa next-hop → AS a partir do PeeringDB |
 
@@ -427,7 +427,7 @@ db/init/          SQL inicial do PostgreSQL (papéis, permissões)
 db/clickhouse/    SQL inicial do ClickHouse
 scripts/          utilitários de desenvolvimento
 mock-ui/          protótipo estático usado para validar o layout
-as-stats-antigo/  AS-Stats original (referência, somente leitura)
+data/             asinfo.txt (nomes e países dos ASes)
 docker-compose.yml
 ```
 
@@ -435,6 +435,6 @@ docker-compose.yml
 
 ## Licença e créditos
 
-Baseado no [AS-Stats](https://github.com/manuelkasper/AS-Stats) de Manuel Kasper, distribuído sob licença BSD — veja [`as-stats-antigo/LICENSE.txt`](as-stats-antigo/LICENSE.txt). O código original continua neste repositório, com seu histórico de commits, como referência.
+Baseado no [AS-Stats](https://github.com/manuelkasper/AS-Stats) de Manuel Kasper, distribuído sob licença BSD — veja [`LICENSE-AS-Stats.txt`](LICENSE-AS-Stats.txt). O histórico de commits do projeto original foi mantido neste repositório.
 
-Nomes e países de AS: `asinfo.txt` do projeto original. Dados de peering: [PeeringDB](https://www.peeringdb.com/).
+Nomes e países de AS: `data/asinfo.txt`, herdado do projeto original, complementado pelo RIPEstat. Dados de peering: [PeeringDB](https://www.peeringdb.com/).
