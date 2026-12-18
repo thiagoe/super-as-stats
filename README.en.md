@@ -216,7 +216,48 @@ docker compose ps
 curl -s http://127.0.0.1:18000/health
 ```
 
-Open `http://<server>:18080` and log in with the user set in `BOOTSTRAP_ADMIN_USERNAME` (default `admin`) and the password from `.secrets/bootstrap_admin_password.txt`. Change the password after the first login.
+### First login
+
+There is no default password: the administrator is created automatically the first time the backend starts, using the username from `.env` and the password from the file created in step 1.
+
+1. **Get the password** generated in step 1:
+   ```bash
+   cat .secrets/bootstrap_admin_password.txt
+   ```
+2. **Open** `http://<server>:18080` in a browser.
+3. **Log in** with:
+   - **Username:** the value of `BOOTSTRAP_ADMIN_USERNAME` in `.env` — `admin` if you kept the example
+   - **Password:** the contents of the file above
+4. **Change the password** under Configuração → Usuários (Settings → Users, user menu at the top right) — you will be logged out and log back in with the new password. After that the password file is no longer read; you can empty it with `: > .secrets/bootstrap_admin_password.txt`, but **don't delete it** — `docker compose` requires it to exist.
+
+Rather pick your own password than a random one? In step 1, use `echo 'your-password' > .secrets/bootstrap_admin_password.txt`.
+
+**How it works:** `docker-compose.yml` hands the file to the backend as a *secret* (`/run/secrets/bootstrap_admin_password`). On startup, if **no administrator exists**, the backend creates one with `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_EMAIL` and that password.
+
+#### Login doesn't work
+
+| Situation | What to do |
+|---|---|
+| Invalid username or password on the very first try | Check that `.env` has both `BOOTSTRAP_ADMIN_USERNAME` **and** `BOOTSTRAP_ADMIN_EMAIL` set and that the password file is not empty. If any is missing the admin is not created (no error message). Fix it and run `docker compose restart backend` |
+| I changed the password file but the password didn't change | Expected: the file is only used to **create** the admin. Afterwards, change it in the Users screen or use the command below |
+| `docker compose up` fails mentioning `bootstrap_admin_password` | `.secrets/bootstrap_admin_password.txt` does not exist; redo step 1 |
+| I forgot the admin password | Run the command below; it asks for the new password without echoing it |
+
+```bash
+docker compose exec backend python -c "
+from getpass import getpass
+from app.db.base import SessionLocal
+from app.models.user import User
+from app.core.security import hash_password
+db = SessionLocal()
+u = db.query(User).filter_by(username='admin').one()
+u.password_hash = hash_password(getpass('New password: '))
+u.is_active = True
+db.commit()
+print('Password changed for', u.username)"
+```
+
+Replace `'admin'` with the username if it is different.
 
 > **Important:** `CLICKHOUSE_PASSWORD` must not be empty — with an empty password ClickHouse disables network access for the `default` user and the backend/collector cannot connect.
 

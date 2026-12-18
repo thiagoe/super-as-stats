@@ -214,7 +214,48 @@ docker compose ps
 curl -s http://127.0.0.1:18000/health
 ```
 
-Acesse `http://<servidor>:18080` e entre com o usuário definido em `BOOTSTRAP_ADMIN_USERNAME` (padrão `admin`) e a senha do arquivo `.secrets/bootstrap_admin_password.txt`. Troque a senha depois do primeiro acesso.
+### Primeiro acesso
+
+Não existe senha padrão: o administrador é criado automaticamente na primeira vez que o backend sobe, com o usuário do `.env` e a senha do arquivo criado no passo 1.
+
+1. **Descubra a senha** gerada no passo 1:
+   ```bash
+   cat .secrets/bootstrap_admin_password.txt
+   ```
+2. **Abra** `http://<servidor>:18080` no navegador.
+3. **Entre** com:
+   - **Usuário:** o valor de `BOOTSTRAP_ADMIN_USERNAME` no `.env` — `admin`, se você não alterou o exemplo
+   - **Senha:** o conteúdo do arquivo acima
+4. **Troque a senha** em Configuração → Usuários (menu do usuário, canto superior direito) — você será desconectado e entra de novo com a senha nova. Depois disso o arquivo de senha não é mais lido; você pode esvaziá-lo com `: > .secrets/bootstrap_admin_password.txt`, mas **não o apague** — o `docker compose` exige que ele exista.
+
+Prefere escolher a senha em vez de gerar uma aleatória? No passo 1, use `echo 'sua-senha' > .secrets/bootstrap_admin_password.txt`.
+
+**Como funciona:** o `docker-compose.yml` entrega o arquivo ao backend como *secret* (`/run/secrets/bootstrap_admin_password`). Ao iniciar, se **não existir nenhum administrador**, o backend cria um com `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_EMAIL` e essa senha.
+
+#### O login não funciona
+
+| Situação | O que fazer |
+|---|---|
+| Usuário ou senha inválidos logo na primeira vez | Confira se `.env` tem `BOOTSTRAP_ADMIN_USERNAME` **e** `BOOTSTRAP_ADMIN_EMAIL` preenchidos e se o arquivo de senha não está vazio. Sem qualquer um deles o admin não é criado (sem mensagem de erro). Corrija e rode `docker compose restart backend` |
+| Mudei o arquivo de senha e a senha não mudou | Esperado: o arquivo só é usado para **criar** o admin. Depois disso, troque pela tela de Usuários ou use o comando abaixo |
+| `docker compose up` falha citando `bootstrap_admin_password` | O arquivo `.secrets/bootstrap_admin_password.txt` não existe; refaça o passo 1 |
+| Esqueci a senha do admin | Rode o comando abaixo; ele pede a nova senha sem mostrá-la na tela |
+
+```bash
+docker compose exec backend python -c "
+from getpass import getpass
+from app.db.base import SessionLocal
+from app.models.user import User
+from app.core.security import hash_password
+db = SessionLocal()
+u = db.query(User).filter_by(username='admin').one()
+u.password_hash = hash_password(getpass('Nova senha: '))
+u.is_active = True
+db.commit()
+print('Senha alterada para', u.username)"
+```
+
+Troque `'admin'` pelo nome do usuário, se for outro.
 
 > **Importante:** `CLICKHOUSE_PASSWORD` não pode ficar vazio — com senha vazia o ClickHouse desativa o acesso de rede do usuário `default` e backend/coletor não conectam.
 
