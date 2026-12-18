@@ -1,5 +1,7 @@
 # Super-AS-Stats
 
+**Português** · [English](README.en.md)
+
 Monitoramento de tráfego **por AS (Autonomous System)** a partir de NetFlow v9 / IPFIX exportado pelos roteadores de borda. Mostra quais redes mais trocam tráfego com você, por qual link (trânsito, IX, PNI), em IPv4 e IPv6, entrada e saída.
 
 Roda em containers, guarda o tráfego no ClickHouse, a configuração no PostgreSQL e é administrado inteiramente pela web — sem arquivos de configuração para editar.
@@ -435,6 +437,6 @@ docker-compose.yml
 
 ## Licença e créditos
 
-Baseado no [AS-Stats](https://github.com/manuelkasper/AS-Stats) de Manuel Kasper, distribuído sob licença BSD — veja [`LICENSE-AS-Stats.txt`](LICENSE-AS-Stats.txt). O histórico de commits do projeto original foi mantido neste repositório.
+Baseado no [AS-Stats](https://github.com/manuelkasper/AS-Stats) de Manuel Kasper, distribuído sob licença BSD — veja [`LICENSE-AS-Stats.txt`](LICENSE-AS-Stats.txt).
 
 Nomes e países de AS: `data/asinfo.txt`, complementado pelo RIPEstat. Dados de peering: [PeeringDB](https://www.peeringdb.com/).
