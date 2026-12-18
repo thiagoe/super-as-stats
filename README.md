@@ -4,10 +4,13 @@ Monitoramento de tráfego **por AS (Autonomous System)** a partir de NetFlow v9 
 
 É uma reescrita completa do [AS-Stats](https://github.com/manuelkasper/AS-Stats) (Perl/PHP/RRD), mantida em `as-stats-antigo/` apenas como referência. A nova versão roda em containers, guarda o tráfego no ClickHouse, a configuração no PostgreSQL e é administrada inteiramente pela web — sem arquivos `knownlinks` para editar.
 
+![Top AS: os ASes com mais tráfego nas últimas 24 horas, empilhados por link, IPv4 e IPv6](docs/screenshots/top-as.png)
+
 ---
 
 ## Sumário
 
+- [Telas](#telas)
 - [Funcionalidades](#funcionalidades)
 - [Arquitetura](#arquitetura)
 - [Como funciona](#como-funciona)
@@ -20,6 +23,44 @@ Monitoramento de tráfego **por AS (Autonomous System)** a partir de NetFlow v9 
 - [Desenvolvimento](#desenvolvimento)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Licença e créditos](#licença-e-créditos)
+
+---
+
+## Telas
+
+### Top AS
+
+Os ASes com mais volume no período, ranqueados por bytes. Cada card traz o AS, o país, o volume total por protocolo e sentido, links para PeeringDB/HE/RIPEstat e os gráficos IPv4 e IPv6 empilhados por link — entrada para cima, saída para baixo. A barra lateral filtra os links considerados (imagem no topo desta página).
+
+### Tooltip
+
+Passando o mouse sobre o gráfico, o tooltip mostra o tráfego de cada link naquele intervalo de 5 minutos, nos dois sentidos, e o total.
+
+![Tooltip com o tráfego por link em um instante](docs/screenshots/tooltip.png)
+
+### Zoom por arraste
+
+Arraste sobre qualquer gráfico para ampliar o trecho selecionado. O sistema busca os dados de novo com resolução maior (por exemplo, de buckets de 30 min no período de 7 dias para 5 min no trecho ampliado). **Voltar** desfaz os zooms.
+
+![Seleção de um trecho do gráfico para dar zoom](docs/screenshots/zoom.png)
+
+### Período personalizado
+
+Além de 24h, 7d, 30d e 90d, **Personalizado…** aceita início e fim exatos. O intervalo escolhido fica na URL e pode ser compartilhado.
+
+![Seletor de período personalizado](docs/screenshots/range-picker.png)
+
+### Ver AS
+
+Histórico de um AS específico em blocos Diário, Semanal, Mensal e Anual, com a linha P95 de cada sentido e links de referência externos.
+
+![Tela Ver AS com o histórico do AS15169](docs/screenshots/ver-as.png)
+
+### Uso do link
+
+Um painel por link monitorado mostrando quem mais usa aquele trânsito, IX ou PNI. Cada AS mantém a mesma cor em todos os painéis.
+
+![Painel de um link com os Top 10 ASes em IPv4 e IPv6](docs/screenshots/uso-do-link.png)
 
 ---
 
