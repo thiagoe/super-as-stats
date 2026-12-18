@@ -2,13 +2,20 @@
 
 [Português](README.md) · **English**
 
-**Per-AS (Autonomous System) traffic monitoring** built from NetFlow v9 / IPFIX exported by edge routers. It shows which networks exchange the most traffic with you, over which link (transit, IX, PNI), for IPv4 and IPv6, inbound and outbound.
+[![Release](https://img.shields.io/github/v/release/thiagoe/super-as-stats)](https://github.com/thiagoe/super-as-stats/releases)
+![NetFlow v9 | IPFIX](https://img.shields.io/badge/NetFlow%20v9-IPFIX-0e7c6b)
+![Docker Compose](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)
+![ClickHouse](https://img.shields.io/badge/ClickHouse-FFCC01?logo=clickhouse&logoColor=black)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![Vue 3](https://img.shields.io/badge/Vue%203-4FC08D?logo=vuedotjs&logoColor=white)
+
+Super-AS-Stats is a modern rewrite of [AS-Stats](https://github.com/manuelkasper/AS-Stats): **per-AS (Autonomous System) traffic monitoring** built from NetFlow v9 / IPFIX exported by edge routers. It shows which networks exchange the most traffic with you, over which link (transit, IX, PNI), for IPv4 and IPv6, inbound and outbound.
 
 It runs in containers, stores traffic in ClickHouse and configuration in PostgreSQL, and is managed entirely from the web UI — no configuration files to edit.
 
 > The user interface is in Brazilian Portuguese. Screen and button names below are given as they appear in the UI, with an English translation in parentheses where helpful.
 
-![Top AS: the ASes with the most traffic in the last 24 hours, stacked by link, IPv4 and IPv6](docs/screenshots/top-as.png)
+![Demo: tooltip with per-link traffic and drag-to-zoom on an AS chart](docs/screenshots/demo.gif)
 
 ---
 
@@ -16,6 +23,7 @@ It runs in containers, stores traffic in ClickHouse and configuration in Postgre
 
 - [Screens](#screens)
 - [Features](#features)
+- [Compared to the original AS-Stats](#compared-to-the-original-as-stats)
 - [Architecture](#architecture)
 - [How it works](#how-it-works)
 - [Installation](#installation)
@@ -33,7 +41,9 @@ It runs in containers, stores traffic in ClickHouse and configuration in Postgre
 
 ### Top AS
 
-The ASes with the most traffic in the selected period, ranked by bytes. Each card shows the AS, its country, total volume per protocol and direction, links to PeeringDB/HE/RIPEstat, and IPv4 and IPv6 charts stacked by link — inbound up, outbound down. The sidebar filters which links are included (screenshot at the top of this page).
+The ASes with the most traffic in the selected period, ranked by bytes. Each card shows the AS, its country, total volume per protocol and direction, links to PeeringDB/HE/RIPEstat, and IPv4 and IPv6 charts stacked by link — inbound up, outbound down. The sidebar filters which links are included.
+
+![Top AS: the ASes with the most traffic in the last 24 hours, stacked by link, IPv4 and IPv6](docs/screenshots/top-as.png)
 
 ### Tooltip
 
@@ -104,6 +114,19 @@ One panel per monitored link showing who uses that transit, IX or PNI the most. 
 - **Users** with `admin` and `leitura` (read-only) roles; several concurrent sessions per user (multiple browsers/tabs).
 - **Audit log** of every configuration change (who, when, before/after).
 - **Peer AS**: identifies which BGP neighbour the traffic came in from / went out to (via next-hop + PeeringDB).
+
+---
+
+## Compared to the original AS-Stats
+
+| | Original AS-Stats | Super-AS-Stats |
+|---|---|---|
+| Collection | NetFlow v5/v8/v9 and sFlow (Perl) | NetFlow v9 and IPFIX (Python) — **no sFlow** |
+| Storage | One RRD file per AS | ClickHouse: 5 min (90 days), 1 h (180 days), 1 day (5 years) |
+| Charts | PNG images rendered by rrdtool | Interactive in the browser: tooltip, drag-to-zoom, custom range |
+| Configuration | `knownlinks` file | Web UI, with version history and audit log (imports `knownlinks`) |
+| Access | No built-in authentication | Login with admin and read-only users |
+| Installation | Manual (Perl, PHP, rrdtool, cron) | `docker compose up` |
 
 ---
 

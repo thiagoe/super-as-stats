@@ -2,11 +2,18 @@
 
 **Português** · [English](README.en.md)
 
-Monitoramento de tráfego **por AS (Autonomous System)** a partir de NetFlow v9 / IPFIX exportado pelos roteadores de borda. Mostra quais redes mais trocam tráfego com você, por qual link (trânsito, IX, PNI), em IPv4 e IPv6, entrada e saída.
+[![Release](https://img.shields.io/github/v/release/thiagoe/super-as-stats)](https://github.com/thiagoe/super-as-stats/releases)
+![NetFlow v9 | IPFIX](https://img.shields.io/badge/NetFlow%20v9-IPFIX-0e7c6b)
+![Docker Compose](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)
+![ClickHouse](https://img.shields.io/badge/ClickHouse-FFCC01?logo=clickhouse&logoColor=black)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![Vue 3](https://img.shields.io/badge/Vue%203-4FC08D?logo=vuedotjs&logoColor=white)
+
+Super-AS-Stats é uma reescrita moderna do [AS-Stats](https://github.com/manuelkasper/AS-Stats): monitoramento de tráfego **por AS (Autonomous System)** a partir de NetFlow v9 / IPFIX exportado pelos roteadores de borda. Mostra quais redes mais trocam tráfego com você, por qual link (trânsito, IX, PNI), em IPv4 e IPv6, entrada e saída.
 
 Roda em containers, guarda o tráfego no ClickHouse, a configuração no PostgreSQL e é administrado inteiramente pela web — sem arquivos de configuração para editar.
 
-![Top AS: os ASes com mais tráfego nas últimas 24 horas, empilhados por link, IPv4 e IPv6](docs/screenshots/top-as.png)
+![Demonstração: tooltip com o tráfego por link e zoom por arraste no gráfico de um AS](docs/screenshots/demo.gif)
 
 ---
 
@@ -14,6 +21,7 @@ Roda em containers, guarda o tráfego no ClickHouse, a configuração no Postgre
 
 - [Telas](#telas)
 - [Funcionalidades](#funcionalidades)
+- [Comparado ao AS-Stats original](#comparado-ao-as-stats-original)
 - [Arquitetura](#arquitetura)
 - [Como funciona](#como-funciona)
 - [Instalação](#instalação)
@@ -31,7 +39,9 @@ Roda em containers, guarda o tráfego no ClickHouse, a configuração no Postgre
 
 ### Top AS
 
-Os ASes com mais volume no período, ranqueados por bytes. Cada card traz o AS, o país, o volume total por protocolo e sentido, links para PeeringDB/HE/RIPEstat e os gráficos IPv4 e IPv6 empilhados por link — entrada para cima, saída para baixo. A barra lateral filtra os links considerados (imagem no topo desta página).
+Os ASes com mais volume no período, ranqueados por bytes. Cada card traz o AS, o país, o volume total por protocolo e sentido, links para PeeringDB/HE/RIPEstat e os gráficos IPv4 e IPv6 empilhados por link — entrada para cima, saída para baixo. A barra lateral filtra os links considerados.
+
+![Top AS: os ASes com mais tráfego nas últimas 24 horas, empilhados por link, IPv4 e IPv6](docs/screenshots/top-as.png)
 
 ### Tooltip
 
@@ -102,6 +112,19 @@ Um painel por link monitorado mostrando quem mais usa aquele trânsito, IX ou PN
 - **Usuários** com perfis `admin` e `leitura`; várias sessões simultâneas por usuário (vários navegadores/abas).
 - **Auditoria** de todas as alterações de configuração (quem, quando, antes/depois).
 - **Peer AS**: identifica por qual vizinho BGP o tráfego entrou/saiu (via next-hop + PeeringDB).
+
+---
+
+## Comparado ao AS-Stats original
+
+| | AS-Stats original | Super-AS-Stats |
+|---|---|---|
+| Coleta | NetFlow v5/v8/v9 e sFlow (Perl) | NetFlow v9 e IPFIX (Python) — **sem sFlow** |
+| Armazenamento | Um arquivo RRD por AS | ClickHouse: 5 min (90 dias), 1 h (180 dias), 1 dia (5 anos) |
+| Gráficos | Imagens PNG geradas pelo rrdtool | Interativos no navegador: tooltip, zoom por arraste, período livre |
+| Configuração | Arquivo `knownlinks` | Interface web, com histórico de versões e auditoria (importa `knownlinks`) |
+| Acesso | Sem autenticação própria | Login com usuários administradores e somente leitura |
+| Instalação | Manual (Perl, PHP, rrdtool, cron) | `docker compose up` |
 
 ---
 
