@@ -57,11 +57,14 @@ async function loadTopAs() {
 // ── link sidebar helpers ──────────────────────────────────────────────────────
 function toggleLink(id: number) {
   if (selectedLinkIds.value.includes(id)) {
-    if (selectedLinkIds.value.length === 1) return
     selectedLinkIds.value = selectedLinkIds.value.filter(x => x !== id)
   } else {
     selectedLinkIds.value = [...selectedLinkIds.value, id]
   }
+}
+
+function soloLink(id: number) {
+  selectedLinkIds.value = [id]
 }
 
 // ── computed ──────────────────────────────────────────────────────────────────
@@ -94,7 +97,7 @@ onMounted(async () => {
         </button>
         <span class="page-title">Top AS</span>
         <span class="window-label">({{ windowLabel }})</span>
-        <span class="feed-hint">⬆ in &nbsp; ⬇ out</span>
+        <span class="feed-hint">⬆ entrada &nbsp; ⬇ saída</span>
       </div>
       <div class="range-tabs">
         <button
@@ -114,7 +117,7 @@ onMounted(async () => {
         <div class="sidebar-count">{{ selectedLinkIds.length }}/{{ links.length }} no filtro</div>
         <div class="sidebar-actions">
           <button class="ghost-btn" @click="selectedLinkIds = links.map(l => l.id)">todos</button>
-          <button class="ghost-btn" @click="selectedLinkIds = links.slice(0,1).map(l => l.id)">limpar</button>
+          <button class="ghost-btn" @click="selectedLinkIds = []">nenhum</button>
         </div>
         <label
           v-for="l in links"
@@ -129,7 +132,12 @@ onMounted(async () => {
           />
           <span class="link-dot" :style="{ background: '#' + l.color_hex }" />
           <span class="link-tag" :title="l.description || l.tag">{{ l.description || l.tag }}</span>
-          <span class="link-state">{{ selectedLinkIds.includes(l.id) ? 'Ativo' : 'Oculto' }}</span>
+          <button
+            type="button"
+            class="link-solo"
+            :title="`Mostrar somente ${l.description || l.tag}`"
+            @click.prevent.stop="soloLink(l.id)"
+          >só</button>
         </label>
       </aside>
 
@@ -138,6 +146,7 @@ onMounted(async () => {
 
         <div v-if="loading" class="state-msg">Carregando…</div>
         <div v-else-if="error" class="error-msg" style="padding:20px">{{ error }}</div>
+        <div v-else-if="selectedLinkIds.length === 0" class="state-msg">Nenhum link selecionado. Marque ao menos um link no filtro ao lado.</div>
         <div v-else-if="items.length === 0" class="state-msg">Sem dados para o período selecionado.</div>
 
         <article
@@ -156,10 +165,13 @@ onMounted(async () => {
             <div class="as-entry__stat">v4 {{ fmt(item.bytes_v4_in) }} ↑ {{ fmt(item.bytes_v4_out) }} ↓</div>
             <div class="as-entry__stat">v6 {{ fmt(item.bytes_v6_in) }} ↑ {{ fmt(item.bytes_v6_out) }} ↓</div>
             <div class="as-entry__external">
-              <template v-for="(ext, ei) in EXTERNAL_LINKS" :key="ext.label">
-                <span v-if="ei > 0" class="ext-sep"> </span>
-                <a :href="ext.url(item.asn)" target="_blank" rel="noreferrer">{{ ext.label }}</a>
-              </template>
+              <a
+                v-for="ext in EXTERNAL_LINKS"
+                :key="ext.label"
+                :href="ext.url(item.asn)"
+                target="_blank"
+                rel="noreferrer"
+              >{{ ext.label }}</a>
             </div>
           </div>
 
@@ -174,7 +186,7 @@ onMounted(async () => {
             >
               <div
                 class="as-chart-wrap"
-                v-html="buildStackedSVG(filteredSeries(item), 'ipv4', `AS${item.asn}${item.as_name ? ' - ' + item.as_name : ''} - IPV4`, bucketSecs, RANGE_HOURS[range], 300, false, false, rangeFrom, rangeTo)"
+                v-html="buildStackedSVG(filteredSeries(item), 'ipv4', 'IPv4', bucketSecs, RANGE_HOURS[range], 300, false, false, rangeFrom, rangeTo)"
               />
             </a>
             <a
@@ -186,7 +198,7 @@ onMounted(async () => {
             >
               <div
                 class="as-chart-wrap"
-                v-html="buildStackedSVG(filteredSeries(item), 'ipv6', `AS${item.asn}${item.as_name ? ' - ' + item.as_name : ''} - IPV6`, bucketSecs, RANGE_HOURS[range], 300, false, false, rangeFrom, rangeTo)"
+                v-html="buildStackedSVG(filteredSeries(item), 'ipv6', 'IPv6', bucketSecs, RANGE_HOURS[range], 300, false, false, rangeFrom, rangeTo)"
               />
             </a>
           </div>
@@ -236,7 +248,7 @@ onMounted(async () => {
 
 /* ── sidebar ── */
 .link-sidebar {
-  width: 170px;
+  width: 190px;
   flex-shrink: 0;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -265,7 +277,9 @@ onMounted(async () => {
 .link-item.is-off .link-tag { color: var(--text-muted); }
 .link-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
 .link-tag { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.link-state { font-size: 10px; color: var(--text-muted); flex-shrink: 0; }
+.link-solo { flex-shrink: 0; padding: 0 4px; font-size: 11px; background: none; color: var(--accent); border-radius: 3px; opacity: 0; transition: opacity 0.15s; }
+.link-item:hover .link-solo, .link-solo:focus-visible { opacity: 1; }
+.link-solo:hover { text-decoration: underline; }
 
 /* ── feed ── */
 .topas-feed { flex: 1; min-width: 0; }
@@ -288,16 +302,16 @@ onMounted(async () => {
   margin-bottom: 6px;
   align-items: flex-start;
 }
-.as-entry__meta { width: 148px; flex-shrink: 0; }
-.as-entry__rank { font-size: 10px; color: var(--text-muted); margin-bottom: 2px; }
+.as-entry__meta { width: 164px; flex-shrink: 0; }
+.as-entry__rank { font-size: 11px; color: var(--text-muted); margin-bottom: 2px; }
 .as-entry__title { font-size: 12px; font-weight: 600; margin-bottom: 3px; line-height: 1.35; }
 .as-flag { font-size: 13px; margin-right: 3px; }
 .as-name-text { display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.as-entry__stat { font-size: 10px; color: var(--text-muted); margin-bottom: 1px; white-space: nowrap; }
-.as-entry__external { margin-top: 5px; font-size: 9px; line-height: 1.8; }
+.as-entry__stat { font-size: 11px; color: var(--text-muted); margin-bottom: 1px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.as-entry__external { margin-top: 6px; font-size: 11px; line-height: 1.7; display: flex; flex-wrap: wrap; column-gap: 8px; }
 .as-entry__external a { color: var(--accent); }
 .as-entry__external a:hover { color: var(--accent-hover); text-decoration: underline; }
-.ext-sep { color: transparent; }
+
 
 /* ── charts ── */
 .as-entry__charts { flex: 1; display: flex; gap: 8px; min-width: 0; }

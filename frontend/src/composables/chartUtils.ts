@@ -1,6 +1,16 @@
 export const RANGE_HOURS: Record<string, number> = { '24h': 24, '7d': 168, '30d': 720, '90d': 2160 }
-export const RANGE_LABELS: Record<string, string> = { '24h': '24hrs', '7d': '7d', '30d': '30D', '90d': '90D' }
-export const RANGE_WINDOW_LABEL: Record<string, string> = { '24h': '24 hours', '7d': '7 days', '30d': '30 days', '90d': '90 days' }
+export const RANGE_LABELS: Record<string, string> = { '24h': '24h', '7d': '7d', '30d': '30d', '90d': '90d' }
+export const RANGE_WINDOW_LABEL: Record<string, string> = { '24h': 'últimas 24 horas', '7d': 'últimos 7 dias', '30d': 'últimos 30 dias', '90d': 'últimos 90 dias' }
+
+/** Escape text before interpolating it into SVG/HTML strings rendered via v-html. */
+export function esc(s: string | null | undefined): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
 
 export function rangeParams(range: string): { from: string; to: string } {
   const to = new Date()
@@ -235,7 +245,7 @@ export function buildStackedSVG(
   // Legend block (appended as HTML after SVG close tag)
   const legendHtml = showLegend && linkSeries.length > 0
     ? `<div class="chart-legend">${linkSeries.map(ls =>
-        `<span class="chart-legend-item"><span class="chart-legend-dot" style="background:#${ls.color_hex}"></span>${ls.tag}</span>`
+        `<span class="chart-legend-item"><span class="chart-legend-dot" style="background:#${esc(ls.color_hex)}"></span>${esc(ls.tag)}</span>`
       ).join('')}</div>`
     : ''
 
@@ -243,8 +253,8 @@ export function buildStackedSVG(
 <svg viewBox="0 0 ${W} ${H}" class="as-chart" xmlns="http://www.w3.org/2000/svg">
   ${yGridLines.join('')}
   <line x1="${PAD_L}" y1="${MID}" x2="${W - PAD_R}" y2="${MID}" stroke="rgba(19,37,44,0.28)" stroke-width="1.5"/>
-  <line x1="${PAD_L}" y1="${PAD_T}" x2="${W - PAD_R}" y2="${PAD_T}" stroke="rgba(188,72,50,0.35)" stroke-width="0.8" stroke-dasharray="4 3"/>
-  <line x1="${PAD_L}" y1="${H - PAD_B}" x2="${W - PAD_R}" y2="${H - PAD_B}" stroke="rgba(188,72,50,0.35)" stroke-width="0.8" stroke-dasharray="4 3"/>
+  <line x1="${PAD_L}" y1="${PAD_T}" x2="${W - PAD_R}" y2="${PAD_T}" stroke="rgba(19,37,44,0.18)" stroke-width="0.8"/>
+  <line x1="${PAD_L}" y1="${H - PAD_B}" x2="${W - PAD_R}" y2="${H - PAD_B}" stroke="rgba(19,37,44,0.18)" stroke-width="0.8"/>
   <line x1="${PAD_L}" y1="${PAD_T}" x2="${PAD_L}" y2="${H - PAD_B}" stroke="#9aa8ae" stroke-width="1"/>
   ${inAreas.join('')}
   ${outAreas.join('')}
@@ -252,7 +262,7 @@ export function buildStackedSVG(
   ${outLines.join('')}
   ${p95Els.join('')}
   ${yAxisLabels.join('')}
-  ${title ? `<text x="${PAD_L + CHART_W / 2}" y="16" fill="#13252c" font-size="13" font-weight="600" text-anchor="middle">${title}</text>` : ''}
+  ${title ? `<text x="${PAD_L + CHART_W / 2}" y="16" fill="#13252c" font-size="13" font-weight="600" text-anchor="middle">${esc(title)}</text>` : ''}
   ${xLabels.join('')}
 </svg>${legendHtml}`
 }

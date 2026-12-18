@@ -7,7 +7,7 @@ import http, {
   type LinkUsageASItem,
   type LinkUsageSeriesPoint,
 } from '../api'
-import { fmt, fmtBps, hexToRgba, rangeParams, RANGE_LABELS, RANGE_WINDOW_LABEL } from '../composables/chartUtils'
+import { esc, fmt, fmtBps, hexToRgba, rangeParams, RANGE_LABELS, RANGE_WINDOW_LABEL } from '../composables/chartUtils'
 
 // ── AS palette (10 colors matching mock-ui) ────────────────────────────────────
 const AS_PALETTE = [
@@ -181,15 +181,15 @@ function buildAsSvg(asSeries: ASSeries[], mode: 'ipv4' | 'ipv6', title: string, 
 <svg viewBox="0 0 ${W} ${H}" class="link-chart" xmlns="http://www.w3.org/2000/svg">
   ${yGridLines.join('')}
   <line x1="${PAD_L}" y1="${MID}" x2="${W - PAD_R}" y2="${MID}" stroke="rgba(19,37,44,0.28)" stroke-width="1.5"/>
-  <line x1="${PAD_L}" y1="${PAD_T}" x2="${W - PAD_R}" y2="${PAD_T}" stroke="rgba(188,72,50,0.35)" stroke-width="0.8" stroke-dasharray="4 3"/>
-  <line x1="${PAD_L}" y1="${H - PAD_B}" x2="${W - PAD_R}" y2="${H - PAD_B}" stroke="rgba(188,72,50,0.35)" stroke-width="0.8" stroke-dasharray="4 3"/>
+  <line x1="${PAD_L}" y1="${PAD_T}" x2="${W - PAD_R}" y2="${PAD_T}" stroke="rgba(19,37,44,0.18)" stroke-width="0.8"/>
+  <line x1="${PAD_L}" y1="${H - PAD_B}" x2="${W - PAD_R}" y2="${H - PAD_B}" stroke="rgba(19,37,44,0.18)" stroke-width="0.8"/>
   <line x1="${PAD_L}" y1="${PAD_T}" x2="${PAD_L}" y2="${H - PAD_B}" stroke="#9aa8ae" stroke-width="1"/>
   ${inAreas.join('')}
   ${outAreas.join('')}
   ${inLines.join('')}
   ${outLines.join('')}
   ${yAxisLabels.join('')}
-  ${title ? `<text x="${PAD_L + CHART_W / 2}" y="18" fill="#13252c" font-size="12" font-weight="600" text-anchor="middle">${title}</text>` : ''}
+  ${title ? `<text x="${PAD_L + CHART_W / 2}" y="18" fill="#13252c" font-size="12" font-weight="600" text-anchor="middle">${esc(title)}</text>` : ''}
   ${xLabels.join('')}
 </svg>`
 }

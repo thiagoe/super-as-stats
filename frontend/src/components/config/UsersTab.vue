@@ -155,7 +155,7 @@ onMounted(load)
         </div>
         <div class="form-group">
           <label>Usuário *</label>
-          <input v-model="form.username" placeholder="username" :disabled="isEdit" />
+          <input v-model="form.username" placeholder="ex: joao.silva" :disabled="isEdit" />
         </div>
         <div class="form-group">
           <label>Email *</label>

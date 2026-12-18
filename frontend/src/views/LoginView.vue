@@ -35,7 +35,7 @@ async function submit() {
       <form @submit.prevent="submit">
         <div class="form-group">
           <label>Usuário</label>
-          <input v-model="username" type="text" placeholder="username" autocomplete="username" autofocus />
+          <input v-model="username" type="text" autocomplete="username" autofocus />
         </div>
         <div class="form-group">
           <label>Senha</label>

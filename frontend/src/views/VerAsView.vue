@@ -31,10 +31,10 @@ interface SectionData {
 
 const _now = new Date()
 const sections = ref<SectionData[]>([
-  { id: 'daily',   label: 'Daily',   hours: 24,   v4Series: [], v6Series: [], bucketSecs: 300,   fromTs: new Date(_now.getTime() - 24*3_600_000),   toTs: new Date(_now), loading: false, error: '' },
-  { id: 'weekly',  label: 'Weekly',  hours: 168,  v4Series: [], v6Series: [], bucketSecs: 3600,  fromTs: new Date(_now.getTime() - 168*3_600_000),  toTs: new Date(_now), loading: false, error: '' },
-  { id: 'monthly', label: 'Monthly', hours: 720,  v4Series: [], v6Series: [], bucketSecs: 14400, fromTs: new Date(_now.getTime() - 720*3_600_000),  toTs: new Date(_now), loading: false, error: '' },
-  { id: 'yearly',  label: 'Yearly',  hours: 8760, v4Series: [], v6Series: [], bucketSecs: 86400, fromTs: new Date(_now.getTime() - 8760*3_600_000), toTs: new Date(_now), loading: false, error: '' },
+  { id: 'daily',   label: 'Diário',  hours: 24,   v4Series: [], v6Series: [], bucketSecs: 300,   fromTs: new Date(_now.getTime() - 24*3_600_000),   toTs: new Date(_now), loading: false, error: '' },
+  { id: 'weekly',  label: 'Semanal', hours: 168,  v4Series: [], v6Series: [], bucketSecs: 3600,  fromTs: new Date(_now.getTime() - 168*3_600_000),  toTs: new Date(_now), loading: false, error: '' },
+  { id: 'monthly', label: 'Mensal',  hours: 720,  v4Series: [], v6Series: [], bucketSecs: 14400, fromTs: new Date(_now.getTime() - 720*3_600_000),  toTs: new Date(_now), loading: false, error: '' },
+  { id: 'yearly',  label: 'Anual',   hours: 8760, v4Series: [], v6Series: [], bucketSecs: 86400, fromTs: new Date(_now.getTime() - 8760*3_600_000), toTs: new Date(_now), loading: false, error: '' },
 ])
 
 const EXTERNAL_LINKS = [
@@ -140,7 +140,7 @@ onMounted(async () => {
           placeholder="ex: 15169"
           autocomplete="off"
         />
-        <button type="submit" class="btn-primary btn-sm">Go</button>
+        <button type="submit" class="btn-primary btn-sm">Buscar</button>
         <span v-if="searchError" class="search-error-inline">{{ searchError }}</span>
       </form>
     </div>
@@ -204,7 +204,7 @@ onMounted(async () => {
 
     <!-- empty state before first search -->
     <div v-else class="veras-empty">
-      <p>Digite um número de AS e clique em <strong>Go</strong>.</p>
+      <p>Digite um número de AS e clique em <strong>Buscar</strong>.</p>
     </div>
   </AppLayout>
 </template>
@@ -234,7 +234,7 @@ onMounted(async () => {
 }
 .header-search-input:focus { outline: none; border-color: var(--accent); }
 .btn-sm { padding: 7px 16px; font-size: 14px; }
-.search-error-inline { font-size: 12px; color: #f87171; }
+.search-error-inline { font-size: 12px; color: var(--danger); }
 
 /* ── sidebar toggle ── */
 .sidebar-toggle {
@@ -287,7 +287,7 @@ onMounted(async () => {
 .as-descr--loading { font-style: italic; }
 
 .sidebar-divider { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
-.sidebar-section-title { font-size: 10px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; white-space: nowrap; }
+.sidebar-section-title { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; white-space: nowrap; }
 
 .sidebar-ext-link {
   display: block;
