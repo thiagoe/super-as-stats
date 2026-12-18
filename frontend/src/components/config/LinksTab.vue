@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import http, { type MonitoredLink } from '../../api'
+import { confirmDialog, alertDialog } from '../../composables/useDialog'
+import { apiDetail } from '../../composables/errors'
 
 const links = ref<MonitoredLink[]>([])
 const loading = ref(false)
@@ -172,12 +174,18 @@ async function save() {
 }
 
 async function disable(link: MonitoredLink) {
-  if (!confirm(`Desativar link "${link.tag}"?`)) return
+  const ok = await confirmDialog({
+    title: 'Desativar link',
+    message: `Desativar o link "${link.tag}"? A versão atual é encerrada e o coletor para de contabilizar este link. O histórico de tráfego é mantido.`,
+    confirmText: 'Desativar',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await http.delete(`/links/${link.id}`)
     await load()
-  } catch (e: any) {
-    alert(e?.response?.data?.detail ?? 'Erro ao desativar')
+  } catch (e) {
+    await alertDialog({ title: 'Não foi possível desativar', message: apiDetail(e, 'Erro ao desativar o link.') })
   }
 }
 
@@ -231,7 +239,7 @@ async function doDelete() {
       params: { delete_traffic: delTraffic.value },
     })
     if (data?.traffic_delete_error) {
-      alert(`Link excluído, mas falhou ao apagar o tráfego: ${data.traffic_delete_error}`)
+      await alertDialog({ title: 'Link excluído com aviso', message: `O link foi excluído, mas falhou ao apagar o tráfego: ${data.traffic_delete_error}` })
     }
     delTarget.value = null
     await load()

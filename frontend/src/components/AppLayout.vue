@@ -1,11 +1,31 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import CollectorStatus from './CollectorStatus.vue'
 
 const auth = useAuthStore()
 const router = useRouter()
 const menuOpen = ref(false)
+const menuRoot = ref<HTMLElement | null>(null)
+
+// Close the user menu on outside click or Esc
+function onDocClick(e: MouseEvent) {
+  if (menuRoot.value && !menuRoot.value.contains(e.target as Node)) menuOpen.value = false
+}
+function onDocKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') menuOpen.value = false
+}
+watch(menuOpen, open => {
+  if (open) {
+    document.addEventListener('click', onDocClick)
+    document.addEventListener('keydown', onDocKey)
+  } else {
+    document.removeEventListener('click', onDocClick)
+    document.removeEventListener('keydown', onDocKey)
+  }
+})
+onBeforeUnmount(() => { menuOpen.value = false })
 
 async function doLogout() {
   menuOpen.value = false
@@ -30,15 +50,22 @@ function goConfig() {
           <RouterLink to="/uso-do-link" class="nav-link">Uso do link</RouterLink>
         </nav>
       </div>
-      <div class="topbar-right">
-        <div class="user-menu" @click="menuOpen = !menuOpen">
+      <div ref="menuRoot" class="topbar-right">
+        <CollectorStatus />
+        <button
+          type="button"
+          class="user-menu"
+          aria-haspopup="menu"
+          :aria-expanded="menuOpen"
+          @click="menuOpen = !menuOpen"
+        >
           <span class="user-name">{{ auth.username }}</span>
           <span class="user-role badge" :class="auth.isAdmin ? 'badge-blue' : 'badge-gray'">{{ auth.role }}</span>
-          <span class="chevron">▾</span>
-        </div>
-        <div v-if="menuOpen" class="dropdown">
-          <button v-if="auth.isAdmin" class="dropdown-item" @click="goConfig">Configuração</button>
-          <button class="dropdown-item danger" @click="doLogout">Sair</button>
+          <svg class="chevron" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </button>
+        <div v-if="menuOpen" class="dropdown" role="menu">
+          <button v-if="auth.isAdmin" role="menuitem" class="dropdown-item" @click="goConfig">Configuração</button>
+          <button role="menuitem" class="dropdown-item danger" @click="doLogout">Sair</button>
         </div>
       </div>
     </header>
@@ -76,8 +103,10 @@ function goConfig() {
 .nav-link:hover { color: var(--text); background: var(--surface2); }
 .nav-link.router-link-active { color: var(--text); background: var(--surface2); }
 
-.topbar-right { position: relative; }
+.topbar-right { position: relative; display: flex; align-items: center; gap: 12px; }
 .user-menu {
+  background: none;
+  color: var(--text);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -88,7 +117,7 @@ function goConfig() {
 }
 .user-menu:hover { background: var(--surface2); }
 .user-name { font-size: 13px; }
-.chevron { color: var(--text-muted); font-size: 11px; }
+.chevron { color: var(--text-muted); }
 
 .dropdown {
   position: absolute;

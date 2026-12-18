@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
+import RefreshStatus from '../components/RefreshStatus.vue'
+import ErrorBanner from '../components/ErrorBanner.vue'
+import { useAutoRefresh } from '../composables/useAutoRefresh'
+import { describeError } from '../composables/errors'
 import TrafficChart from '../components/TrafficChart.vue'
 import { countryFlag, type ChartSeries } from '../composables/chartUtils'
 
 const route = useRoute()
+const router = useRouter()
 import http, { type TrafficLinkOption, type ASHistoryLinkSeries, type ASHistoryResponse } from '../api'
 
 // ── state ─────────────────────────────────────────────────────────────────────
@@ -57,34 +62,43 @@ function toChartSeries(ls: ASHistoryLinkSeries): ChartSeries {
 }
 
 // ── data loading ──────────────────────────────────────────────────────────────
-async function loadSection(sec: SectionData, currentAsn: number) {
+async function loadSection(sec: SectionData, currentAsn: number): Promise<boolean> {
   sec.loading = true
-  sec.error = ''
-  sec.series = []
   try {
     const to = new Date()
     const from = new Date(to.getTime() - sec.hours * 3_600_000)
-    sec.fromTs = from
-    sec.toTs = to
     const { data } = await http.get<ASHistoryResponse>('/traffic/as-history', {
       params: { asn: currentAsn, from: from.toISOString(), to: to.toISOString() },
     })
-    sec.series = data.link_series.map(toChartSeries)
+    if (asn.value !== currentAsn) return false // user searched another AS meanwhile
+    // Swap grid + data together so old data is never drawn on a new time grid
+    sec.fromTs = from
+    sec.toTs = to
     sec.bucketSecs = data.bucket_seconds ?? sec.bucketSecs
+    sec.series = data.link_series.map(toChartSeries)
+    sec.error = ''
     if (!asName.value && data.as_name) asName.value = data.as_name
     if (!countryCode.value && data.country_code) countryCode.value = data.country_code
-  } catch {
-    sec.error = 'Erro ao carregar dados'
+    return true
+  } catch (e) {
+    if (asn.value === currentAsn) sec.error = describeError(e, `o histórico ${sec.label.toLowerCase()}`)
+    return false
   } finally {
-    sec.loading = false
+    if (asn.value === currentAsn) sec.loading = false
   }
 }
 
-async function loadAll(currentAsn: number) {
-  // Load daily first for immediate feedback, then the rest in background
-  await loadSection(sections.value[0], currentAsn)
-  sections.value.slice(1).forEach(sec => loadSection(sec, currentAsn))
+async function loadAll(): Promise<boolean> {
+  const currentAsn = asn.value
+  if (currentAsn === null) return false
+  // Daily first for immediate feedback, the longer ranges in parallel after it
+  const first = await loadSection(sections.value[0], currentAsn)
+  const rest = await Promise.all(sections.value.slice(1).map(sec => loadSection(sec, currentAsn)))
+  return first || rest.some(Boolean)
 }
+
+const { lastUpdated, auto, run: refresh } = useAutoRefresh(loadAll, 'ver-as')
+const anyLoading = computed(() => sections.value.some(s => s.loading))
 
 async function doSearch() {
   const n = parseInt(searchAsn.value)
@@ -93,8 +107,10 @@ async function doSearch() {
   asn.value = n
   asName.value = null
   countryCode.value = null
-  sections.value.forEach(s => { s.series = [] })
-  await loadAll(n)
+  lastUpdated.value = null
+  sections.value.forEach(s => { s.series = []; s.error = '' })
+  router.replace({ query: { asn: String(n) } })
+  await refresh()
 }
 
 onMounted(async () => {
@@ -109,7 +125,7 @@ onMounted(async () => {
     if (n > 0) {
       searchAsn.value = String(n)
       asn.value = n
-      await loadAll(n)
+      await refresh()
     }
   }
 })
@@ -146,6 +162,15 @@ onMounted(async () => {
         <button type="submit" class="btn-primary btn-sm">Buscar</button>
         <span v-if="searchError" class="search-error-inline">{{ searchError }}</span>
       </form>
+
+      <RefreshStatus
+        v-if="asn !== null"
+        v-model:auto="auto"
+        class="veras-refresh"
+        :last-updated="lastUpdated"
+        :loading="anyLoading"
+        @refresh="refresh"
+      />
     </div>
 
     <!-- detail layout -->
@@ -185,9 +210,9 @@ onMounted(async () => {
           class="history-section card"
         >
           <div class="history-section__title">{{ sec.label }}</div>
-          <div v-if="sec.loading" class="state-msg">Carregando…</div>
-          <div v-else-if="sec.error" class="error-msg">{{ sec.error }}</div>
-          <div v-else class="history-section__graphs">
+          <ErrorBanner v-if="sec.error && !sec.loading" :message="sec.error" :stale="sec.series.length > 0" @retry="asn !== null && loadSection(sec, asn)" />
+          <div v-if="sec.loading && !sec.series.length" class="state-msg">Carregando…</div>
+          <div v-else-if="sec.series.length || !sec.error" class="history-section__graphs" :class="{ 'is-stale': sec.loading }">
             <TrafficChart
               v-for="m in (['ipv4', 'ipv6'] as const)"
               :key="m"
@@ -218,6 +243,9 @@ onMounted(async () => {
 /* ── header ── */
 .veras-header { margin-bottom: 12px; position: relative; display: flex; align-items: center; }
 .header-left { display: flex; align-items: center; gap: 10px; }
+.veras-refresh { margin-left: auto; }
+.history-section__graphs { transition: opacity 0.2s ease-out; }
+.history-section__graphs.is-stale { opacity: 0.55; }
 
 .header-search-form {
   position: absolute;

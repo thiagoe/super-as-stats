@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import http, { type User } from '../../api'
+import { confirmDialog, alertDialog } from '../../composables/useDialog'
+import { apiDetail } from '../../composables/errors'
 
 const users = ref<User[]>([])
 const loading = ref(false)
@@ -71,12 +73,18 @@ async function save() {
 }
 
 async function del(u: User) {
-  if (!confirm(`Excluir usuário "${u.username}"?`)) return
+  const ok = await confirmDialog({
+    title: 'Excluir usuário',
+    message: `Excluir o usuário "${u.username}"? Ele perde o acesso imediatamente.`,
+    confirmText: 'Excluir',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await http.delete(`/users/${u.id}`)
     await load()
-  } catch (e: any) {
-    alert(e?.response?.data?.detail ?? 'Erro ao excluir')
+  } catch (e) {
+    await alertDialog({ title: 'Não foi possível excluir', message: apiDetail(e, 'Erro ao excluir o usuário.') })
   }
 }
 

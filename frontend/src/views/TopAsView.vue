@@ -1,14 +1,25 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
+import RefreshStatus from '../components/RefreshStatus.vue'
+import ErrorBanner from '../components/ErrorBanner.vue'
+import { useAutoRefresh } from '../composables/useAutoRefresh'
+import { describeError } from '../composables/errors'
 import http, { type TrafficLinkOption, type TopASItem, type TopASLinkSeries, type TopASResponse } from '../api'
 import TrafficChart from '../components/TrafficChart.vue'
 import { fmt, cssColor, countryFlag, rangeParams, RANGE_HOURS, RANGE_LABELS, RANGE_WINDOW_LABEL, type ChartSeries } from '../composables/chartUtils'
 
+type Range = '24h' | '7d' | '30d' | '90d'
+const RANGES: Range[] = ['24h', '7d', '30d', '90d']
+const route = useRoute()
+const router = useRouter()
+
 // ── state ────────────────────────────────────────────────────────────────────
 const links = ref<TrafficLinkOption[]>([])
 const selectedLinkIds = ref<number[]>([])
-const range = ref<'24h' | '7d' | '30d' | '90d'>('24h')
+const qRange = String(route.query.range ?? '') as Range
+const range = ref<Range>(RANGES.includes(qRange) ? qRange : '24h')
 const items = ref<TopASItem[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -27,33 +38,54 @@ const EXTERNAL_LINKS = [
 ]
 
 // ── data ──────────────────────────────────────────────────────────────────────
-async function loadLinks() {
-  const { data } = await http.get<TrafficLinkOption[]>('/traffic/links')
-  links.value = data
-  selectedLinkIds.value = data.map(l => l.id)
+async function loadLinks(): Promise<boolean> {
+  try {
+    const { data } = await http.get<TrafficLinkOption[]>('/traffic/links')
+    links.value = data
+    // ?links=1,3 (or "none") restores a shared/bookmarked filter
+    const q = route.query.links
+    if (q === 'none') selectedLinkIds.value = []
+    else if (typeof q === 'string' && q) {
+      const wanted = new Set(q.split(',').map(Number))
+      const ids = data.filter(l => wanted.has(l.id)).map(l => l.id)
+      selectedLinkIds.value = ids.length ? ids : data.map(l => l.id)
+    } else selectedLinkIds.value = data.map(l => l.id)
+    return true
+  } catch (e) {
+    error.value = describeError(e, 'a lista de links')
+    return false
+  }
 }
 
-async function loadTopAs() {
-  if (!selectedLinkIds.value.length) { items.value = []; return }
+let requestSeq = 0
+async function loadTopAs(): Promise<boolean> {
+  if (!selectedLinkIds.value.length) { items.value = []; error.value = ''; return true }
+  const seq = ++requestSeq
   loading.value = true
-  error.value = ''
   try {
     const rp = rangeParams(range.value)
-    rangeFrom.value = new Date(rp.from)
-    rangeTo.value = new Date(rp.to)
     const params: Record<string, unknown> = { ...rp, limit: 20 }
     if (selectedLinkIds.value.length !== links.value.length) {
       params['link_ids'] = selectedLinkIds.value
     }
     const { data } = await http.get<TopASResponse>('/traffic/top-as', { params })
-    items.value = data.items
+    if (seq !== requestSeq) return false // a newer request superseded this one
+    // Swap grid + data together so old data is never drawn on a new time grid
+    rangeFrom.value = new Date(rp.from)
+    rangeTo.value = new Date(rp.to)
     bucketSecs.value = data.bucket_seconds ?? 300
-  } catch {
-    error.value = 'Erro ao carregar dados'
+    items.value = data.items
+    error.value = ''
+    return true
+  } catch (e) {
+    if (seq === requestSeq) error.value = describeError(e, 'o Top AS')
+    return false
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
+
+const { lastUpdated, auto, run: refresh } = useAutoRefresh(loadTopAs, 'top-as')
 
 // ── link sidebar helpers ──────────────────────────────────────────────────────
 function toggleLink(id: number) {
@@ -104,11 +136,25 @@ function openAs(asn: number) {
 
 const windowLabel = computed(() => RANGE_WINDOW_LABEL[range.value])
 
-watch([range, selectedLinkIds], loadTopAs, { deep: true })
+function syncUrl() {
+  const query: Record<string, string> = {}
+  if (range.value !== '24h') query.range = range.value
+  if (links.value.length && selectedLinkIds.value.length !== links.value.length) {
+    query.links = selectedLinkIds.value.length ? [...selectedLinkIds.value].sort((a, b) => a - b).join(',') : 'none'
+  }
+  router.replace({ query })
+}
+
+let ready = false
+watch([range, selectedLinkIds], () => {
+  if (!ready) return
+  syncUrl()
+  refresh()
+}, { deep: true })
 
 onMounted(async () => {
-  await loadLinks()
-  await loadTopAs()
+  if (await loadLinks()) await refresh()
+  ready = true
 })
 </script>
 
@@ -123,14 +169,17 @@ onMounted(async () => {
         <span class="window-label">({{ windowLabel }})</span>
         <span class="feed-hint">⬆ entrada &nbsp; ⬇ saída</span>
       </div>
+      <div class="header-right">
+      <RefreshStatus v-model:auto="auto" :last-updated="lastUpdated" :loading="loading" @refresh="refresh" />
       <div class="range-tabs">
         <button
-          v-for="r in (['24h','7d','30d','90d'] as const)"
+          v-for="r in RANGES"
           :key="r"
           class="range-btn"
           :class="{ active: range === r }"
           @click="range = r"
         >{{ RANGE_LABELS[r] }}</button>
+      </div>
       </div>
     </div>
 
@@ -173,10 +222,12 @@ onMounted(async () => {
           </span>
         </div>
 
-        <div v-if="loading" class="state-msg">Carregando…</div>
-        <div v-else-if="error" class="error-msg" style="padding:20px">{{ error }}</div>
-        <div v-else-if="selectedLinkIds.length === 0" class="state-msg">Nenhum link selecionado. Marque ao menos um link no filtro ao lado.</div>
-        <div v-else-if="items.length === 0" class="state-msg">Sem dados para o período selecionado.</div>
+        <ErrorBanner v-if="error" :message="error" :stale="items.length > 0" @retry="refresh" />
+        <div v-if="selectedLinkIds.length === 0 && links.length" class="state-msg">Nenhum link selecionado. Marque ao menos um link no filtro ao lado.</div>
+        <div v-else-if="loading && !items.length" class="state-msg">Carregando…</div>
+        <div v-else-if="!error && !loading && items.length === 0" class="state-msg">Sem dados para o período selecionado.</div>
+
+        <div v-if="selectedLinkIds.length" class="feed-items" :class="{ 'is-stale': loading && items.length }">
 
         <article
           v-for="(item, idx) in items"
@@ -224,6 +275,7 @@ onMounted(async () => {
             />
           </div>
         </article>
+        </div>
       </div>
     </div>
   </AppLayout>
@@ -302,7 +354,12 @@ onMounted(async () => {
 .link-item:hover .link-solo, .link-solo:focus-visible { opacity: 1; }
 .link-solo:hover { text-decoration: underline; }
 
+/* ── header right ── */
+.header-right { display: flex; align-items: center; gap: 16px; }
+
 /* ── feed ── */
+.feed-items { transition: opacity 0.2s ease-out; }
+.feed-items.is-stale { opacity: 0.55; pointer-events: none; }
 .topas-feed { flex: 1; min-width: 0; }
 .state-msg { text-align: center; color: var(--text-muted); padding: 60px 0; }
 

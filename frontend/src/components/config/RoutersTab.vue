@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import http from '../../api'
+import { confirmDialog, alertDialog } from '../../composables/useDialog'
+import { apiDetail } from '../../composables/errors'
 
 interface RouterUsage {
   id: number
@@ -29,12 +31,18 @@ async function load() {
 }
 
 async function remove(r: RouterUsage) {
-  if (!confirm(`Excluir o roteador "${r.router_name}" (${r.router_ip})?`)) return
+  const ok = await confirmDialog({
+    title: 'Excluir roteador',
+    message: `Excluir o roteador "${r.router_name}" (${r.router_ip})? Esta ação não pode ser desfeita.`,
+    confirmText: 'Excluir',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await http.delete(`/routers/${r.id}`)
     await load()
-  } catch (e: any) {
-    alert(e?.response?.data?.detail ?? 'Erro ao excluir')
+  } catch (e) {
+    await alertDialog({ title: 'Não foi possível excluir', message: apiDetail(e, 'Erro ao excluir o roteador.') })
   }
 }
 

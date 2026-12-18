@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import http, { type CollectorListener } from '../../api'
+import { confirmDialog, alertDialog } from '../../composables/useDialog'
+import { apiDetail } from '../../composables/errors'
 
 const listeners = ref<CollectorListener[]>([])
 const loading = ref(false)
@@ -93,12 +95,18 @@ async function save() {
 }
 
 async function disable(l: CollectorListener) {
-  if (!confirm(`Desativar listener "${l.name}"?`)) return
+  const ok = await confirmDialog({
+    title: 'Desativar listener',
+    message: `Desativar o listener "${l.name}"? O coletor deixa de escutar a porta ${l.port}/${l.protocol} e os fluxos enviados a ela serão perdidos.`,
+    confirmText: 'Desativar',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await http.delete(`/collector/listeners/${l.collector_listener_id}`)
     await load()
-  } catch (e: any) {
-    alert(e?.response?.data?.detail ?? 'Erro ao desativar')
+  } catch (e) {
+    await alertDialog({ title: 'Não foi possível desativar', message: apiDetail(e, 'Erro ao desativar o listener.') })
   }
 }
 
