@@ -1,4 +1,4 @@
-from app.models.as_info import AsInfoCache, CountryCache
+from app.models.as_info import AsInfoCache
 from app.models.audit import AuditLog
 from app.models.collector_listener import CollectorListener, CollectorListenerVersion
 from app.models.dashboard import Dashboard, DashboardWidget
@@ -17,7 +17,6 @@ __all__ = [
     "BgpNextHopPeer",
     "CollectorListener",
     "CollectorListenerVersion",
-    "CountryCache",
     "Dashboard",
     "DashboardWidget",
     "JobRun",

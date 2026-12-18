@@ -21,12 +21,6 @@ export function parseApiTime(s: string): Date {
   return new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s) ? s : s + 'Z')
 }
 
-export function rangeParams(range: string): { from: string; to: string } {
-  const to = new Date()
-  const from = new Date(to.getTime() - RANGE_HOURS[range] * 3_600_000)
-  return { from: from.toISOString(), to: to.toISOString() }
-}
-
 export function fmt(bytes: number): string {
   if (bytes >= 1e12) return (bytes / 1e12).toFixed(2) + ' TB'
   if (bytes >= 1e9)  return (bytes / 1e9).toFixed(2)  + ' GB'

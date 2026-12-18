@@ -1,4 +1,0 @@
--- Hypertable setup, compression, retention, indexes and grants are applied
--- by the backend at startup via app/db/timescale_setup.py after create_all.
--- This file is intentionally empty to avoid running against tables that
--- do not yet exist at database init time.
